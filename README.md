@@ -32,7 +32,7 @@ A ChatGPT or Claude subscription doesn't include API access; API use is billed s
 - Branch from any message, or ask the AI to create branches for you; a new branch sees every message of its parent conversations
 - Branches notice each other, and conversations can be merged
 - A NotebookLM-style mind map in a floating, resizable box that expands, collapses and can be rearranged by dragging
-- Import your claude.ai conversations as bubbles
+- Import your claude.ai conversations as bubbles, and split long conversations into branches by topic automatically
 - Edit messages, stop replies, and let the AI create branches, write into other branches, recolor and rename conversations
 - A guided tour on first launch and a "What's new" bell after every update
 - Attach PDF, image, Word, PowerPoint, Excel and text files

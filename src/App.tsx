@@ -6,13 +6,14 @@ import Settings from './Settings';
 import { Ask, Confirm } from './Modal';
 import { ImportConv } from './api';
 import { api, Att, Settings as S } from './api';
-import { labelFor, treeDistance, toColor, freeSpot, extractBranches, BranchSpec, buildContext, COLORS, paint, exportConversation, exportProject, summaryOf, naiveSuggest, contextChain, Conv, Data, defaultTitle, isDefaultTitle, descendants, freshData, groupRelated, now, relatedCandidates, RelPart, sampleProject, toApiMessages, uid, Win } from './model';
+import { Segment, cleanSegments, naiveSegments, Msg, labelFor, treeDistance, toColor, freeSpot, extractBranches, BranchSpec, buildContext, COLORS, paint, exportConversation, exportProject, summaryOf, naiveSuggest, contextChain, Conv, Data, defaultTitle, isDefaultTitle, descendants, freshData, groupRelated, now, relatedCandidates, RelPart, sampleProject, toApiMessages, uid, Win } from './model';
 import MergeDialog from './MergeDialog';
 import ThoughtPool, { Warp } from './ThoughtPool';
 import { useUpdates, UpdateBar } from './Update';
 import { L, pct, setLang, getLang } from './i18n';
 import ImportDialog from './ImportDialog';
 import { BellButton, FULL_TOUR, Prep, Tour, WhatsNew, unseen } from './Guide';
+import SplitDialog from './SplitDialog';
 
 type BubbleData = { title: string; color: string; count: number; open: boolean; sel: boolean; multi: boolean; merged: boolean; summary: string };
 const hid = { opacity: 0, pointerEvents: 'none' as const, left: '50%', top: '50%', width: 1, height: 1, minWidth: 0, minHeight: 0, border: 0 };
@@ -48,6 +49,7 @@ function Workspace() {
   const [settings, setSettings] = useState<S | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [splitting, setSplitting] = useState<string | null>(null);
   const [tour, setTour] = useState<string[] | null>(null);
   const [showNews, setShowNews] = useState(false);
   const [appVer, setAppVer] = useState('');
@@ -222,7 +224,7 @@ function Workspace() {
     // Başka dallardan ilgili parçalar
     let related: RelPart[] = [];
     if (dataRef.current?.awareness !== false && lastUser) {
-      const cands = relatedCandidates(pool, conv, lastUser);
+      const cands = relatedCandidates(pool, conv, lastUser, Object.fromEntries((dataRef.current?.projects || []).map((p) => [p.id, p.name])), dataRef.current?.awarenessAll !== false);
       if (cands.length) {
         const picked = settings?.hasKey ? await api.pick({ title: conv.title, query: lastUser, items: cands.map((c) => ({ i: c.i, title: c.title, snippet: c.snippet })) }) : null;
         const chosen = picked ? cands.filter((c) => picked.includes(c.i)) : cands.filter((c) => c.score >= 3).slice(0, 4);
@@ -241,23 +243,53 @@ function Workspace() {
     ask(conv, msgs);
   };
   const retry = (conv: Conv) => { const msgs = conv.messages.filter((m, i) => !(i === conv.messages.length - 1 && m.role === 'assistant')); ask(conv, msgs); };
-  // claude.ai'den gelen konuşmaları baloncuk olarak ekler
-  const doImport = (list: ImportConv[], toNew: boolean) => {
-    if (!list.length) return;
-    let target = '';
+  // ---- Uzun konuşmayı konulara göre dallara ayırma ----
+  const planSplit = async (conv: Conv) => {
+    const msgs = conv.messages.filter((m) => !m.streaming && (m.text.trim() || m.attachments?.length));
+    let segs: Segment[] = [];
+    if (settings?.hasKey) { const r = await api.split({ title: conv.title, items: msgs.map((m, k) => ({ i: k + 1, role: m.role, text: m.text })) }); if (r) segs = cleanSegments(r, msgs.length); }
+    if (!segs.length) segs = naiveSegments(msgs);
+    return { msgs, segs };
+  };
+  const applySplit = (convId: string, msgs: Msg[], segs: Segment[]) => {
     update((d) => {
-      let projectId = d.activeProjectId; let projects = d.projects;
-      if (toNew) { const p = { id: uid(), name: L('Claude’dan', 'From Claude') }; projects = [...projects, p]; projectId = p.id; }
-      target = projectId;
-      const existing = d.convs.filter((c) => c.projectId === projectId);
-      const baseY = existing.length ? Math.max(...existing.map((c) => c.y)) + 320 : 120;
-      const baseX = existing.length ? Math.min(...existing.map((c) => c.x)) : 120;
-      const cols = Math.max(1, Math.ceil(Math.sqrt(list.length)));
-      const made: Conv[] = list.map((ic, i) => ({ id: uid(), projectId, title: ic.title.slice(0, 60), color: COLORS[i % COLORS.length], x: baseX + (i % cols) * 260, y: baseY + Math.floor(i / cols) * 260,
-        createdAt: ic.created, updatedAt: ic.updated, messages: ic.messages.map((m) => ({ id: uid(), role: m.role, text: m.text, at: m.at })), parentId: null, branchMsgId: null, excluded: [] }));
-      return { ...d, projects, activeProjectId: projectId, convs: [...d.convs, ...made] };
+      const parent = d.convs.find((k) => k.id === convId); if (!parent) return d;
+      let all = d.convs.slice();
+      const used = all.filter((k) => !k.parentId && k.projectId === parent.projectId).map((k) => k.color);
+      segs.forEach((s, n) => {
+        const part = msgs.slice(s.from - 1, s.to).map((m) => ({ ...m, id: uid(), streaming: false, suggest: undefined, created: undefined, changed: undefined }));
+        if (!part.length) return;
+        const color = !parent.parentId ? (COLORS.find((x) => !used.includes(x) && x !== parent.color && !all.some((k) => k.parentId === parent.id && k.color === x)) || COLORS[n % COLORS.length]) : parent.color;
+        const spot = freeSpot(parent, all.filter((k) => k.projectId === parent.projectId), n);
+        // Dal, uzun asıl konuşmanın tamamını bağlam olarak taşımasın diye üst konuşma kapalı başlar
+        all.push({ id: uid(), projectId: parent.projectId, title: s.title.trim(), color, ...spot, createdAt: part[0].at || now(), updatedAt: now(), messages: part, parentId: parent.id, branchMsgId: msgs[s.to - 1]?.id || null, excluded: [parent.id] });
+      });
+      return { ...d, convs: all, mapCollapsed: { ...(d.mapCollapsed || {}), [parent.projectId]: (d.mapCollapsed?.[parent.projectId] || []).filter((x) => x !== parent.id) } };
     });
+  };
+  // claude.ai'den gelen konuşmaları baloncuk olarak ekler
+  const doImport = async (list: ImportConv[], toNew: boolean, autoSplit = false) => {
+    const d = dataRef.current;
+    if (!list.length || !d) return;
+    let projectId = d.activeProjectId; let newProject: { id: string; name: string } | null = null;
+    if (toNew) { newProject = { id: uid(), name: L('Claude’dan', 'From Claude') }; projectId = newProject.id; }
+    const existing = d.convs.filter((c) => c.projectId === projectId);
+    const baseY = existing.length ? Math.max(...existing.map((c) => c.y)) + 320 : 120;
+    const baseX = existing.length ? Math.min(...existing.map((c) => c.x)) : 120;
+    // Bölünecek konuşmaların dalları sığsın diye aralar daha geniş
+    const gap = autoSplit ? 700 : 260;
+    const cols = Math.max(1, Math.ceil(Math.sqrt(list.length)));
+    const made: Conv[] = list.map((ic, i) => ({ id: uid(), projectId, title: ic.title.slice(0, 60), color: COLORS[i % COLORS.length], x: baseX + (i % cols) * gap, y: baseY + Math.floor(i / cols) * gap,
+      createdAt: ic.created, updatedAt: ic.updated, messages: ic.messages.map((m) => ({ id: uid(), role: m.role, text: m.text, at: m.at })), parentId: null, branchMsgId: null, excluded: [] }));
+    update((x) => ({ ...x, projects: newProject ? [...x.projects, newProject] : x.projects, activeProjectId: projectId, convs: [...x.convs, ...made] }));
     setTimeout(() => rf.fitView({ padding: 0.3, maxZoom: 1.1, duration: 500 }), 120);
+    if (!autoSplit) return;
+    for (const c of made) {
+      if (c.messages.length < 8) continue;
+      const { msgs, segs } = await planSplit(c);
+      if (segs.length >= 2) applySplit(c.id, msgs, segs);
+    }
+    setTimeout(() => rf.fitView({ padding: 0.25, maxZoom: 1.1, duration: 500 }), 150);
   };
   // Mesaj düzenleme: kullanıcı mesajıysa sonrası silinip cevap yeniden istenir; yapay zekâ mesajıysa sadece metin değişir
   const editMsg = (conv: Conv, msgId: string, text: string) => {
@@ -409,7 +441,7 @@ function Workspace() {
             onRename={(t) => patchConv(c.id, (x) => ({ ...x, title: t }))} onColor={(col) => patchConv(c.id, (x) => ({ ...x, color: col }))}
             onDelete={() => setDialog({ kind: 'deleteConv', id: c.id })}
             chain={contextChain(data.convs, c)} childCount={descendants(data.convs, c.id).length}
-            onStartMerge={() => setMulti([c.id])}
+            onStartMerge={() => setMulti([c.id])} onSplit={() => setSplitting(c.id)}
             mergedFrom={(c.mergedFrom || []).map((id) => data.convs.find((k) => k.id === id)?.title).filter(Boolean) as string[]}
             branchFrom={(() => { const p = c.parentId && data.convs.find((x) => x.id === c.parentId); if (!p) return null; const m = p.messages.find((x) => x.id === c.branchMsgId); return { title: p.title, text: m?.text || '' }; })()}
             onToggleExclude={(aid) => patchConv(c.id, (x) => { const ex = x.excluded || []; return { ...x, excluded: ex.includes(aid) ? ex.filter((k) => k !== aid) : [...ex, aid] }; })}
@@ -507,8 +539,9 @@ function Workspace() {
 
       {showNews && <WhatsNew seen={data.seenVersion} current={appVer} onClose={() => { setShowNews(false); markSeen(); }} onShow={(ids) => { setShowNews(false); markSeen(); setTour(ids); }} onTour={() => { setShowNews(false); markSeen(); setTour(FULL_TOUR); }} />}
       {tour && <Tour ids={tour} onPrep={onPrep} onClose={() => { setTour(null); markSeen({ tutorialDone: true }); }} />}
-      {importing && <ImportDialog projectName={project.name} onClose={() => setImporting(false)} onImport={doImport} />}
-      {showSettings && <Settings onImport={() => { setShowSettings(false); setImporting(true); }} onClose={() => setShowSettings(false)} onChange={setSettings} awareness={data.awareness !== false} onAwareness={(v) => update((d) => ({ ...d, awareness: v }))}
+      {splitting && (() => { const sc = data.convs.find((k) => k.id === splitting); return sc ? <SplitDialog title={sc.title} plan={() => planSplit(sc)} onClose={() => setSplitting(null)} onApply={(m, s) => applySplit(sc.id, m, s)} /> : null; })()}
+      {importing && <ImportDialog projectName={project.name} onClose={() => setImporting(false)} onImport={(l, n, sp) => doImport(l, n, sp)} />}
+      {showSettings && <Settings onImport={() => { setShowSettings(false); setImporting(true); }} onClose={() => setShowSettings(false)} onChange={setSettings} awarenessAll={data.awarenessAll !== false} onAwarenessAll={(v) => update((d) => ({ ...d, awarenessAll: v }))} awareness={data.awareness !== false} onAwareness={(v) => update((d) => ({ ...d, awareness: v }))}
         theme={themePref} onTheme={(t) => update((d) => ({ ...d, theme: t }))}
         suggestions={data.suggestions !== false} onSuggestions={(v) => update((d) => ({ ...d, suggestions: v }))}
         onExportProject={() => api.exportSave(project.name, exportProject(project.name, convs))} projectName={project.name}

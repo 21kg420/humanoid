@@ -269,3 +269,4 @@ hr { border:0; border-top:1px solid var(--line); margin:4px 0; width:100%; }
 .wn-item { display:flex; gap:12px; align-items:flex-start; justify-content:space-between; padding:6px 0; }
 .wn-item button { flex:none; min-height:32px; font-size:13.5px; }
 .wn-foot { padding:10px 18px 14px; border-top:1px solid var(--line); }
+.check.sub { margin-left:28px; }

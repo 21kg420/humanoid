@@ -4,7 +4,7 @@ import Modal from './Modal';
 import { api, ImportConv, ImportItem } from './api';
 import { L, getLang } from './i18n';
 
-export default function ImportDialog({ projectName, onClose, onImport }: { projectName: string; onClose: () => void; onImport: (convs: ImportConv[], toNewProject: boolean) => void }) {
+export default function ImportDialog({ projectName, onClose, onImport }: { projectName: string; onClose: () => void; onImport: (convs: ImportConv[], toNewProject: boolean, autoSplit: boolean) => void }) {
   const [items, setItems] = useState<ImportItem[] | null>(null);
   const [file, setFile] = useState('');
   const [err, setErr] = useState('');
@@ -12,6 +12,7 @@ export default function ImportDialog({ projectName, onClose, onImport }: { proje
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [dest, setDest] = useState<'this' | 'new'>('this');
   const [busy, setBusy] = useState(false);
+  const [autoSplit, setAutoSplit] = useState(true);
   const open = async () => {
     setErr(''); setBusy(true);
     const r = await api.importOpen(); setBusy(false);
@@ -27,7 +28,7 @@ export default function ImportDialog({ projectName, onClose, onImport }: { proje
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const allOn = shown.length > 0 && shown.every((i) => sel.has(i.id));
   const date = (s: string) => { try { return new Date(s).toLocaleDateString(getLang() === 'tr' ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); } catch { return ''; } };
-  const go = async () => { setBusy(true); const convs = await api.importGet([...sel]); setBusy(false); onImport(convs, dest === 'new'); onClose(); };
+  const go = async () => { setBusy(true); const convs = await api.importGet([...sel]); setBusy(false); onImport(convs, dest === 'new', autoSplit); onClose(); };
 
   return (
     <Modal title={L('Claude’dan içe aktar', 'Import from Claude')} onClose={onClose} width={680}>
@@ -65,6 +66,8 @@ export default function ImportDialog({ projectName, onClose, onImport }: { proje
                 <option value="this">{L(`Bu proje (“${projectName}”)`, `This project (“${projectName}”)`)}</option>
                 <option value="new">{L('Yeni proje: “Claude’dan”', 'New project: “From Claude”')}</option>
               </select></label>
+            <label className="check"><input type="checkbox" checked={autoSplit} onChange={(e) => setAutoSplit(e.target.checked)} />
+              <span><b>{L('Uzun konuşmaları otomatik olarak dallara ayır', 'Split long conversations into branches automatically')}</b><br /><span className="muted">{L('Yapay zekâ konuları bulur, her konu bir dal olur. Sonra adları ve dalları istediğin gibi düzenleyebilirsin. Asıl konuşma da olduğu gibi kalır.', 'The AI finds the topics and each becomes a branch. You can rename and rearrange them afterwards. The original conversation is kept as well.')}</span></span></label>
             <div className="row">
               <button className="primary" disabled={!sel.size || busy} onClick={go}>{sel.size ? L(`${sel.size} konuşmayı içe aktar`, `Import ${sel.size} conversation${sel.size > 1 ? 's' : ''}`) : L('Konuşma seç', 'Select conversations')}</button>
               <button onClick={() => { setItems(null); setErr(''); }}>{L('Başka dosya', 'Another file')}</button>

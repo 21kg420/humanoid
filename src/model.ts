@@ -14,7 +14,7 @@ export type Project = { id: string; name: string };
 export type Data = {
   version: 1; projects: Project[]; activeProjectId: string; convs: Conv[]; windows: Win[];
   viewports: Record<string, { x: number; y: number; zoom: number }>;
-  mapCollapsed?: Record<string, string[]>; mapOpen?: boolean; mapWidth?: number; mapBox?: { x: number; y: number; w: number; h: number }; awareness?: boolean; suggestions?: boolean; autoUpdate?: boolean; mapOffsets?: Record<string, Record<string, { dx: number; dy: number }>>; theme?: 'light' | 'dark' | 'system'; sampleAdded?: boolean; tutorialDone?: boolean; seenVersion?: string;
+  mapCollapsed?: Record<string, string[]>; mapOpen?: boolean; mapWidth?: number; mapBox?: { x: number; y: number; w: number; h: number }; awareness?: boolean; suggestions?: boolean; autoUpdate?: boolean; mapOffsets?: Record<string, Record<string, { dx: number; dy: number }>>; theme?: 'light' | 'dark' | 'system'; sampleAdded?: boolean; tutorialDone?: boolean; seenVersion?: string; awarenessAll?: boolean;
 };
 
 export const COLORS = ['#2B66A3', '#A94E2A', '#27705A', '#80600F', '#6A4C93', '#17211F'];
@@ -216,12 +216,26 @@ const STOP = new Set('does did what when where will about some more most very mu
 const words = (t: string) => t.toLocaleLowerCase(getLang() === 'tr' ? 'tr' : 'en').replace(/[’'`"“”«»]/g, ' ').split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3 && !STOP.has(w));
 const stem = (w: string) => w.slice(0, 5);
 export type Cand = { i: number; convId: string; title: string; text: string; snippet: string; score: number; at: string };
-export function relatedCandidates(convs: Conv[], conv: Conv, query: string): Cand[] {
+// Uzun metinde sorguyla eşleşen ilk yerin çevresinden bir parça alır (yoksa baştan)
+function windowAround(text: string, q: Set<string>, len: number) {
+  if (text.length <= len) return text;
+  const low = text.toLocaleLowerCase(getLang() === 'tr' ? 'tr' : 'en');
+  let pos = -1;
+  for (const w of q) { const p = low.indexOf(w); if (p >= 0 && (pos < 0 || p < pos)) pos = p; }
+  if (pos < 0) return text.slice(0, len) + '…';
+  const start = Math.max(0, pos - Math.floor(len / 3));
+  return (start > 0 ? '…' : '') + text.slice(start, start + len) + (start + len < text.length ? '…' : '');
+}
+// Başka konuşmalardan aday parçalar. allProjects: diğer projelerdeki konuşmalara da bakılır (adlarına proje adı eklenir).
+export function relatedCandidates(convs: Conv[], conv: Conv, query: string, projectNames: Record<string, string> = {}, allProjects = true): Cand[] {
   const skip = new Set([conv.id, ...contextChain(convs, conv).map((c) => c.id)]);
   const q = new Set(words(query).map(stem));
   const out: Cand[] = [];
   for (const c of convs) {
-    if (c.projectId !== conv.projectId || skip.has(c.id)) continue;
+    if (skip.has(c.id)) continue;
+    const same = c.projectId === conv.projectId;
+    if (!same && !allProjects) continue;
+    const title = same ? c.title : `${c.title} (${projectNames[c.projectId] || '…'})`;
     const titleHit = words(c.title).some((w) => q.has(stem(w)));
     const ms = c.messages.filter(done);
     for (let i = 0; i < ms.length; i++) {
@@ -229,12 +243,12 @@ export function relatedCandidates(convs: Conv[], conv: Conv, query: string): Can
       const a = ms[i + 1] && ms[i + 1].role === 'assistant' ? ms[i + 1] : null;
       const text = `User: ${ms[i].text}${a ? `\nAssistant: ${a.text}` : ''}`;
       const ws = new Set(words(text).map(stem));
-      let score = titleHit ? 3 : 0; q.forEach((w) => { if (ws.has(w)) score += 1; });
-      out.push({ i: 0, convId: c.id, title: c.title, text: text.length > 1800 ? text.slice(0, 1800) + '…' : text, snippet: text.replace(/\s+/g, ' ').slice(0, 260), score, at: a?.at || ms[i].at });
+      let score = (titleHit ? 3 : 0) + (same ? 0.5 : 0); q.forEach((w) => { if (ws.has(w)) score += 1; });
+      out.push({ i: 0, convId: c.id, title, text: windowAround(text, q, 2400), snippet: windowAround(text, q, 420).replace(/\s+/g, ' '), score, at: a?.at || ms[i].at });
     }
   }
   out.sort((x, y) => y.score - x.score || y.at.localeCompare(x.at));
-  return out.slice(0, 40).map((c, i) => ({ ...c, i: i + 1 }));
+  return out.slice(0, 60).map((c, i) => ({ ...c, i: i + 1 }));
 }
 export function groupRelated(parts: { convId: string; title: string }[]): Related[] {
   const m = new Map<string, Related>();
@@ -396,4 +410,28 @@ export function naiveSuggest(c: Conv, userText: string): string | null {
   const cur = ws(userText); const fresh = cur.filter((w) => !before.has(w.slice(0, 5)));
   if (cur.length < 3 || fresh.length / cur.length < 0.75) return null;
   return fresh.slice(0, 3).map((w) => w[0].toLocaleUpperCase('tr') + w.slice(1)).join(' ');
+}
+
+// ---------- Uzun konuşmayı dallara bölme ----------
+export type Segment = { title: string; from: number; to: number; on?: boolean };
+// Yapay zekâdan gelen bölümleri düzeltir: sıralı, boşluksuz, taşmayan aralıklar (1'den n'ye)
+export function cleanSegments(raw: Segment[], n: number): Segment[] {
+  const s = raw.map((x) => ({ ...x, from: Math.max(1, Math.min(n, x.from)), to: Math.max(1, Math.min(n, x.to)) })).filter((x) => x.to >= x.from).sort((a, b) => a.from - b.from);
+  const out: Segment[] = [];
+  for (const x of s) { const prev = out[out.length - 1]; const from = prev ? prev.to + 1 : 1; if (x.to < from) continue; out.push({ title: x.title, from, to: x.to }); }
+  if (out.length) out[out.length - 1].to = n; else return [];
+  return out;
+}
+// Anahtar yoksa ya da yapay zekâ cevap vermezse: her 6 mesajda bir, kullanıcının ilk sözlerinden başlık
+export function naiveSegments(msgs: Msg[]): Segment[] {
+  const out: Segment[] = [];
+  for (let i = 0; i < msgs.length; i += 6) {
+    let j = Math.min(msgs.length, i + 6);
+    if (msgs.length - j < 3) j = msgs.length;
+    const u = msgs.slice(i, j).find((m) => m.role === 'user');
+    const t = (u?.text || msgs[i].text).replace(/[*#`>_\[\]]/g, '').replace(/\s+/g, ' ').trim().split(' ').slice(0, 4).join(' ');
+    out.push({ title: t || `${i + 1}–${j}`, from: i + 1, to: j });
+    i = j - 6;
+  }
+  return out;
 }

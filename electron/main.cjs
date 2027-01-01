@@ -203,6 +203,23 @@ ipcMain.handle('voice:transcribe', async (e, samples) => {
     return { error: T('Ses yazıya çevrilemedi: ', 'Couldn’t transcribe the voice message: ') + String((err && err.message) || '').slice(0, 200) };
   }
 });
+// ---------- Uzun konuşmayı konulara bölme ----------
+ipcMain.handle('ai:split', async (_e, req) => {
+  const s = loadSettings();
+  const items = (req.items || []).slice(0, 400);
+  if (!active(s).usable || items.length < 4) return null;
+  // Çok uzun konuşmalarda her mesajdan daha kısa parça gönderilir
+  let per = 500; while (per > 120 && items.reduce((t, m) => t + Math.min(m.text.length, per), 0) > 90000) per -= 60;
+  const list = items.map((m) => `[${m.i}] ${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text.replace(/\s+/g, ' ').slice(0, per)}`).join('\n');
+  try {
+    const out = await askSmall(s, 'You split a long conversation into topic sections for a thought-tree app, where each section becomes its own branch. The messages are numbered. Answer with only a JSON array, no other text: [{"title": short section title of at most 5 words in the language of the conversation, "from": number of the first message, "to": number of the last message}]. Sections must be in order, contiguous, must not overlap and together must cover every message. Start each section at a User message. Start a new section only when the topic clearly changes. Use between 2 and 12 sections; if the whole conversation is one topic, return a single section.',
+      `Conversation title: ${req.title}\n\nMessages:\n${list}`, 1500);
+    const m = out.replace(/<think>[\s\S]*?<\/think>/g, '').match(/\[[\s\S]*\]/);
+    if (!m) return null;
+    const arr = JSON.parse(m[0]);
+    return Array.isArray(arr) ? arr.filter((x) => x && typeof x.title === 'string' && Number.isFinite(+x.from) && Number.isFinite(+x.to)).map((x) => ({ title: String(x.title).trim().slice(0, 60), from: Math.round(+x.from), to: Math.round(+x.to) })) : null;
+  } catch (err) { console.error('bölme başarısız', err && err.message); return null; }
+});
 // ---------- claude.ai'den içe aktarma ----------
 let importCache = null;
 ipcMain.handle('import:open', async () => {

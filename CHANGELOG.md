@@ -4,6 +4,15 @@ Everything that changed in Humanoid, newest first.
 
 Versions before 0.7.0 were built and tested privately before this repository existed, so only their descriptions are listed here; their installers are not published. The screenshots under each version were taken while that version was being tested. From 0.7.0 on, every version has its own installer on the [Releases](../../releases) page.
 
+## v0.12.0
+
+- **Split into branches by topic.** In a long conversation's ⋯ menu choose "Split into branches by topic". The AI reads the conversation and finds where the topic changes; you see a preview with a name and message range for each part, can rename or untick parts, and confirm. Each part becomes a branch with a copy of its messages. The original conversation stays as it is, and the new branches start with the long original turned off in "What does this conversation know?" so they stay light.
+- **Automatic split on import.** When importing from Claude, "Split long conversations into branches automatically" (on by default) does this for every conversation with 8 or more messages.
+- **Branches notice other projects too.** Related parts are now also searched in your other projects, shown with the project's name. Turn it off in Settings → "Look in other projects too".
+- Better search for related parts: long messages are searched around the matching words instead of only their beginning.
+
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.12-split.png" alt="An imported conversation split into branches" title="An imported conversation split into branches" width="420">
+
 ## v0.11.1
 
 - Fixed: when two branches have the same name (for example "Uyum ve Lirikalite" under two different poems), the AI wrote into the first one it found. It now picks the one closest to the conversation you are in, preferring that conversation's own branches, and the AI can also name the exact one as "Parent > Branch".
