@@ -4,6 +4,17 @@ Everything that changed in Humanoid, newest first.
 
 Versions before 0.7.0 were built and tested privately before this repository existed, so only their descriptions are listed here; their installers are not published. The screenshots under each version were taken while that version was being tested. From 0.7.0 on, every version has its own installer on the [Releases](../../releases) page.
 
+## v0.15.0
+
+- **Spending.** A wallet at the top shows the credit you have left (or this month's spend until you enter your credit). Click it for today, this month, the average per message and the conversations that cost the most.
+- **Cost on every reply.** Under each reply: what it cost, tokens in and out, how much came from the cache (90% cheaper), and the model. Helper requests such as searching other branches are included.
+- **Estimate before sending.** Under the message box: roughly what the next message will cost, based on the context it will carry.
+- **Credit and exact numbers.** Claude's API doesn't report your remaining credit, so you enter your Console balance once ("I loaded it today") and the app subtracts as you spend. Optionally add an Admin key (sk-ant-admin…) to read the exact amounts from Anthropic's cost report instead of the app's own calculation. Both stay only on your computer; the Admin key is stored encrypted.
+- **The AI can delete conversations, with your OK.** Asking for a branch to be deleted shows a confirmation box with Delete and Keep; nothing is removed until you press Delete. Branches under it move up to its parent unless you asked to delete them too.
+- Costs are shown for Claude for now; other providers show token counts.
+
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.15-cost.png" alt="Cost under a reply, estimate and delete confirmation" title="Cost under a reply, estimate and delete confirmation" width="420"> <img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.15-spending.png" alt="Spending panel" title="Spending panel" width="420">
+
 ## v0.14.1
 
 - **Merged conversations sit in front of their sources.** In the mind map a merged conversation is now placed one column to the right of the conversations it merges, at their middle height, instead of among its siblings; lines to it are short and no longer run through the whole list. Its own branches follow it.

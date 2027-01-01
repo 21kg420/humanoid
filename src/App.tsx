@@ -6,7 +6,7 @@ import Settings from './Settings';
 import { Ask, Confirm } from './Modal';
 import { ImportConv } from './api';
 import { api, Att, Settings as S } from './api';
-import { arrangeCanvas, arrangeMapOrder, Segment, cleanSegments, naiveSegments, Msg, labelFor, treeDistance, toColor, freeSpot, extractBranches, BranchSpec, buildContext, COLORS, paint, exportConversation, exportProject, summaryOf, naiveSuggest, contextChain, Conv, Data, defaultTitle, isDefaultTitle, descendants, freshData, groupRelated, now, relatedCandidates, RelPart, sampleProject, toApiMessages, uid, Win } from './model';
+import { PRICES, money, arrangeCanvas, arrangeMapOrder, Segment, cleanSegments, naiveSegments, Msg, labelFor, treeDistance, toColor, freeSpot, extractBranches, BranchSpec, buildContext, COLORS, paint, exportConversation, exportProject, summaryOf, naiveSuggest, contextChain, Conv, Data, defaultTitle, isDefaultTitle, descendants, freshData, groupRelated, now, relatedCandidates, RelPart, sampleProject, toApiMessages, uid, Win } from './model';
 import MergeDialog from './MergeDialog';
 import ThoughtPool, { Warp } from './ThoughtPool';
 import { useUpdates, UpdateBar } from './Update';
@@ -15,6 +15,7 @@ import ImportDialog from './ImportDialog';
 import { BellButton, FULL_TOUR, Prep, Tour, WhatsNew, unseen } from './Guide';
 import SplitDialog from './SplitDialog';
 import MergePicker from './MergePicker';
+import { SpendPanel, WalletChip, useReport } from './Spend';
 
 type BubbleData = { title: string; color: string; count: number; open: boolean; sel: boolean; multi: boolean; merged: boolean; summary: string };
 const hid = { opacity: 0, pointerEvents: 'none' as const, left: '50%', top: '50%', width: 1, height: 1, minWidth: 0, minHeight: 0, border: 0 };
@@ -50,6 +51,8 @@ function Workspace() {
   const [settings, setSettings] = useState<S | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [showSpend, setShowSpend] = useState(false);
+  const report = useReport(settings);
   const [splitting, setSplitting] = useState<string | null>(null);
   const [tour, setTour] = useState<string[] | null>(null);
   const [showNews, setShowNews] = useState(false);
@@ -141,7 +144,7 @@ function Workspace() {
   useEffect(() => {
     const setMsg = (id: string, fn: (m: any) => any) => update((d) => ({ ...d, convs: d.convs.map((c) => (c.messages.some((m) => m.id === id) ? { ...c, updatedAt: now(), messages: c.messages.map((m) => (m.id === id ? fn(m) : m)) } : c)) }));
     const a = api.on('chat:delta', (p) => setMsg(p.id, (m) => ({ ...m, text: m.text + p.text })));
-    const b = api.on('chat:done', (p) => { setMsg(p.id, (m) => ({ ...m, streaming: false })); if (!p.demo) api.getSettings().then(setSettings); const made = applyBranches(p.id); if (!p.demo && !p.stopped) setTimeout(() => autoBrief(p.id), 300); if (!p.stopped && !made) setTimeout(() => suggestFor(p.id, !!p.demo), 50); });
+    const b = api.on('chat:done', (p) => { setMsg(p.id, (m) => ({ ...m, streaming: false, ...(p.usage ? { cost: { ...p.usage, aux: m.cost?.aux } } : {}) })); if (!p.demo) api.getSettings().then(setSettings); const made = applyBranches(p.id); if (!p.demo && !p.stopped) setTimeout(() => autoBrief(p.id), 300); if (!p.stopped && !made) setTimeout(() => suggestFor(p.id, !!p.demo), 50); });
     const c = api.on('chat:error', (p) => setMsg(p.id, (m) => ({ ...m, streaming: false, error: p.message })));
     return () => { a(); b(); c(); };
   }, [update]);
@@ -246,7 +249,9 @@ function Workspace() {
     if (dataRef.current?.awareness !== false && lastUser) {
       const cands = relatedCandidates(pool, conv, lastUser, Object.fromEntries((dataRef.current?.projects || []).map((p) => [p.id, p.name])), dataRef.current?.awarenessAll !== false);
       if (cands.length) {
-        const picked = settings?.hasKey ? await api.pick({ title: conv.title, query: lastUser, items: cands.map((c) => ({ i: c.i, title: c.title, snippet: c.snippet })) }) : null;
+        const pr = settings?.hasKey ? await api.pick({ title: conv.title, query: lastUser, items: cands.map((c) => ({ i: c.i, title: c.title, snippet: c.snippet })) }) : null;
+        const picked = pr ? pr.ids : null;
+        if (pr?.cost) patchConv(conv.id, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === aid ? { ...m, cost: { ...(m.cost || {}), aux: pr.cost! } as any } : m)) }));
         const chosen = picked ? cands.filter((c) => picked.includes(c.i)) : cands.filter((c) => c.score >= 3).slice(0, 4);
         related = chosen.map((c) => ({ convId: c.convId, title: c.title, text: c.text }));
       }
@@ -263,6 +268,21 @@ function Workspace() {
     ask(conv, msgs);
   };
   const retry = (conv: Conv) => { const msgs = conv.messages.filter((m, i) => !(i === conv.messages.length - 1 && m.role === 'assistant')); ask(conv, msgs); };
+  // Yapay zekânın istediği silmeyi kullanıcı onaylarsa uygular
+  const confirmDelete = (msgId: string, yes: boolean) => update((d) => {
+    const host = d.convs.find((c) => c.messages.some((m) => m.id === msgId)); if (!host) return d;
+    const msg = host.messages.find((m) => m.id === msgId)!; const list = msg.pendingDelete || [];
+    let convs2 = d.convs; const gone = new Set<string>(); const done: string[] = [];
+    if (yes) for (const p of list) {
+      const t = convs2.find((k) => k.id === p.convId); if (!t) continue;
+      const ids = [t.id, ...(p.withBranches ? descendants(convs2, t.id).map((k) => k.id) : [])];
+      ids.forEach((x) => gone.add(x));
+      convs2 = convs2.filter((k) => !ids.includes(k.id)).map((k) => (k.parentId === t.id ? { ...k, parentId: t.parentId || null, branchMsgId: null } : k)).map((k) => (k.mergedFrom?.some((x) => ids.includes(x)) ? { ...k, mergedFrom: k.mergedFrom.filter((x) => !ids.includes(x)) } : k));
+      done.push(L(`“${p.title}” silindi${p.n ? ` (${p.n} alt dalıyla)` : ''}`, `“${p.title}” deleted${p.n ? ` (with ${p.n} branches)` : ''}`));
+    }
+    convs2 = convs2.map((c) => (c.id === host.id ? { ...c, messages: c.messages.map((m) => (m.id === msgId ? { ...m, pendingDelete: undefined, changed: [...(m.changed || []), ...(yes ? done : [L('Silme iptal edildi', 'Deletion cancelled')])] } : m)) } : c));
+    return { ...d, convs: convs2, windows: d.windows.filter((w) => !gone.has(w.convId)) };
+  });
   // ---- Kısa ad ve özet ----
   const transcript = (c: Conv) => c.messages.filter((m) => !m.streaming && m.text).map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text}`).join('\n\n');
   const makeBrief = async (convId: string, rename: boolean) => {
@@ -386,6 +406,7 @@ function Workspace() {
       if (text === msg.text) return d;
       const created: { convId: string; title: string }[] = [];
       const changed: string[] = [];
+      let pendingDel: { convId: string; title: string; withBranches: boolean; n: number }[] | undefined;
       asks.length = 0;
       let convsNow: Conv[] = d.convs.slice();
       const newIds = new Set<string>();
@@ -434,6 +455,9 @@ function Workspace() {
           const ids = [t.id, ...(sp.withBranches ? descendants(convsNow, t.id).map((k) => k.id) : [])];
           ids.forEach((id) => patch(id, (k) => ({ ...k, color: col })));
           changed.push(L(`${t.title}: renk değişti`, `${t.title}: color changed`));
+        } else if (sp.type === 'delete') {
+          const t = find(sp.target); if (!t || t.id === conv.id || contextChain(convsNow, conv).some((k) => k.id === t.id)) continue;
+          (pendingDel ||= []).push({ convId: t.id, title: labelFor(convsNow, t), withBranches: !!sp.withBranches, n: sp.withBranches ? descendants(convsNow, t.id).length : 0 });
         } else if (sp.type === 'merge') {
           const t = find(sp.target); if (!t) continue;
           const srcs = (sp.sources || []).map((x) => find(x)).filter((k): k is Conv => !!k && k.id !== t.id);
@@ -467,7 +491,7 @@ function Workspace() {
       }
       made = created.length > 0;
       const pidOf = conv.projectId;
-      convsNow = convsNow.map((c) => (c.id === conv.id ? { ...c, messages: c.messages.map((m) => (m.id === msgId ? { ...m, text: text || m.text, created, changed } : m)) } : c));
+      convsNow = convsNow.map((c) => (c.id === conv.id ? { ...c, messages: c.messages.map((m) => (m.id === msgId ? { ...m, text: text || m.text, created, changed, ...(pendingDel ? { pendingDelete: pendingDel } : {}) } : m)) } : c));
       return { ...d, convs: convsNow,
         mapCollapsed: { ...(d.mapCollapsed || {}), [pidOf]: (d.mapCollapsed?.[pidOf] || []).filter((x) => x !== conv.id && !newIds.has(x)) } };
     });
@@ -492,14 +516,18 @@ function Workspace() {
   const renderWin = (w: Win) => {
     const c = convs.find((x) => x.id === w.convId)!;
     if (!data || !c) return null;
-    return <ChatWindow key={w.convId} conv={c} win={w} demo={!settings?.hasKey}
+    // Bir sonraki mesajın bağlam büyüklüğü (tahmin): dahil üst konuşmalar + bu konuşma + sistem metni
+    const inc = contextChain(data.convs, c).filter((a) => !(c.excluded || []).includes(a.id));
+    const ctxTokens = Math.round((inc.reduce((t, a) => t + a.messages.reduce((s2, m) => s2 + m.text.length, 0), 0) + c.messages.reduce((t, m) => t + m.text.length, 0)) / 3.5) + 900;
+    const priceModel = settings?.hasKey && settings.provider === 'anthropic' && PRICES[settings.model] ? settings.model : undefined;
+    return <ChatWindow key={w.convId} conv={c} win={w} demo={!settings?.hasKey} ctxTokens={ctxTokens} priceModel={priceModel}
 
             onPatch={(p) => patchWin(w.convId, p)} onFocus={() => focusWin(w.convId)} onClose={() => closeWin(w.convId)}
             onSend={(t, atts) => send(c, t, atts)} onStop={() => stop(c)} onRetry={() => retry(c)} onEdit={(id, t) => editMsg(c, id, t)}
             onRename={(t) => patchConv(c.id, (x) => ({ ...x, title: t }))} onColor={(col) => patchConv(c.id, (x) => ({ ...x, color: col }))}
             onDelete={() => setDialog({ kind: 'deleteConv', id: c.id })}
             chain={contextChain(data.convs, c)} childCount={descendants(data.convs, c.id).length}
-            onStartMerge={() => setPickMerge(c.id)} onBrief={() => makeBrief(c.id, true)} onSplit={() => setSplitting(c.id)}
+            onStartMerge={() => setPickMerge(c.id)} onBrief={() => makeBrief(c.id, true)} onConfirmDelete={confirmDelete} onSplit={() => setSplitting(c.id)}
             mergedFrom={(c.mergedFrom || []).map((id) => data.convs.find((k) => k.id === id)?.title).filter(Boolean) as string[]}
             branchFrom={(() => { const p = c.parentId && data.convs.find((x) => x.id === c.parentId); if (!p) return null; const m = p.messages.find((x) => x.id === c.branchMsgId); return { title: p.title, text: m?.text || '' }; })()}
             onToggleExclude={(aid) => patchConv(c.id, (x) => { const ex = x.excluded || []; return { ...x, excluded: ex.includes(aid) ? ex.filter((k) => k !== aid) : [...ex, aid] }; })}
@@ -537,6 +565,7 @@ function Workspace() {
             : <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></svg>}
         </button>
         {settings && !settings.hasKey && <span className="badge" title={L('API anahtarı girilmedi; cevaplar sahte ve ücretsiz', 'No API key yet; replies are fake and free')}>{L('Deneme modu', 'Demo mode')}</span>}
+        {settings?.hasKey && settings.provider === 'anthropic' && <WalletChip s={settings} rep={report.rep} onClick={() => setShowSpend(true)} />}
         <BellButton badge={unseen(data.seenVersion).length > 0} onClick={() => setShowNews(true)} />
         <button className="settings-btn" onClick={() => setShowSettings(true)}>{L('Ayarlar', 'Settings')}</button>
       </div>
@@ -607,6 +636,7 @@ function Workspace() {
       {showNews && <WhatsNew seen={data.seenVersion} current={appVer} onClose={() => { setShowNews(false); markSeen(); }} onShow={(ids) => { setShowNews(false); markSeen(); setTour(ids); }} onTour={() => { setShowNews(false); markSeen(); setTour(FULL_TOUR); }} />}
       {tour && <Tour ids={tour} onPrep={onPrep} onClose={() => { setTour(null); markSeen({ tutorialDone: true }); }} />}
       {splitting && (() => { const sc = data.convs.find((k) => k.id === splitting); return sc ? <SplitDialog title={sc.title} plan={() => planSplit(sc)} onClose={() => setSplitting(null)} onApply={(m, s) => applySplit(sc.id, m, s)} /> : null; })()}
+      {showSpend && settings && <SpendPanel s={settings} rep={report.rep} convs={data.convs} projects={data.projects} onChange={setSettings} onReload={report.reload} onOpenConv={(id) => { const c = data.convs.find((k) => k.id === id); if (c && c.projectId !== pid) switchProject(c.projectId); setTimeout(() => openWin(id), c && c.projectId !== pid ? 600 : 0); }} onClose={() => setShowSpend(false)} />}
       {importing && <ImportDialog projectName={project.name} onClose={() => setImporting(false)} onImport={(l, n, sp) => doImport(l, n, sp)} />}
       {showSettings && <Settings onImport={() => { setShowSettings(false); setImporting(true); }} onClose={() => setShowSettings(false)} onChange={setSettings} awarenessAll={data.awarenessAll !== false} onAwarenessAll={(v) => update((d) => ({ ...d, awarenessAll: v }))} awareness={data.awareness !== false} onAwareness={(v) => update((d) => ({ ...d, awareness: v }))}
         theme={themePref} onTheme={(t) => update((d) => ({ ...d, theme: t }))}

@@ -39,11 +39,12 @@ A ChatGPT or Claude subscription doesn't include API access; API use is billed s
 - Voice messages: speak and your words are typed into the message box (OpenAI, Gemini or free on-computer Whisper)
 - Export to Markdown, windows pinned to the canvas, semantic zoom, branch suggestions
 - Auto arrange for the canvas and the mind map, and short AI-written names and summaries
+- Spending view for Claude: credit left, cost of every reply and an estimate before you send
 - Light and dark mode, and a "thought pool" background
 
 ## Privacy
 
-Conversations and files are stored only on your computer, in the `Documents\Humanoid` folder. The API key is stored with Windows encryption. Voice messages transcribed on your computer never leave it. The app only connects to the AI provider you chose (when you send a message or use online transcription), to Hugging Face once to download the on-computer speech model, and to GitHub to check for updates.
+Conversations and files are stored only on your computer, in the `Documents\Humanoid` folder. API keys (including an optional Admin key) are stored with Windows encryption and never leave your computer except to talk to the provider. Voice messages transcribed on your computer never leave it. The app only connects to the AI provider you chose (when you send a message or use online transcription), to Hugging Face once to download the on-computer speech model, and to GitHub to check for updates.
 
 ## Version history
 

@@ -42,6 +42,9 @@ function loadSettings() {
     providers,
     dataDir: s.dataDir || path.join(app.getPath('documents'), 'Humanoid'),
     usage: s.usage || {},
+    usageDays: s.usageDays || {},
+    credit: s.credit && Number.isFinite(+s.credit.amount) ? { amount: +s.credit.amount, since: String(s.credit.since || new Date().toISOString()), base: +s.credit.base || 0 } : null,
+    adminKeyEnc: s.adminKeyEnc || null,
     voiceEngine: ['auto', 'local', 'openai', 'gemini'].includes(s.voiceEngine) ? s.voiceEngine : 'auto',
     voiceLang: s.voiceLang || '',
     voiceSize: s.voiceSize === 'base' ? 'base' : 'small',
@@ -64,12 +67,20 @@ function active(s) {
 const dataFile = (s) => path.join(s.dataDir, 'humanoid-veri.json');
 const monthKey = () => new Date().toISOString().slice(0, 7);
 
+function adminKey(s) { if (!s.adminKeyEnc) return null; try { return safeStorage.decryptString(Buffer.from(s.adminKeyEnc, 'base64')); } catch { return null; } }
+// Kredi yüklendiğinden beri bu bilgisayarda hesaplanan harcama
+function spentSince(s) {
+  if (!s.credit) return 0;
+  const since = s.credit.since.slice(0, 10);
+  let t = 0; for (const [d, v] of Object.entries(s.usageDays)) if (d >= since) t += v.dollars || 0;
+  return Math.max(0, t - (s.credit.base || 0));
+}
 function publicSettings(s) {
   const m = s.usage[monthKey()] || { dollars: 0, messages: 0, tokens: 0 };
   const a = active(s);
   const providers = {};
   for (const id of PROVIDER_IDS) { const c = s.providers[id]; providers[id] = { model: c.model, helperModel: c.helperModel, baseUrl: c.baseUrl || PROVIDERS[id].base || '', hasKey: !!getApiKey(s, id) }; }
-  return { provider: a.id, providerName: a.name, providers, model: a.model, lang: s.lang, dataDir: s.dataDir, hasKey: a.usable, monthDollars: m.dollars, monthMessages: m.messages, monthTokens: m.tokens || 0, voice: { engine: s.voiceEngine, lang: s.voiceLang || s.lang, size: s.voiceSize, resolved: voiceEngineFor(s) } };
+  return { provider: a.id, providerName: a.name, providers, model: a.model, lang: s.lang, dataDir: s.dataDir, hasKey: a.usable, monthDollars: m.dollars, monthMessages: m.messages, monthTokens: m.tokens || 0, todayDollars: (s.usageDays[dayKey()] || { dollars: 0 }).dollars, spentSinceCredit: spentSince(s), credit: s.credit, hasAdmin: !!adminKey(s), voice: { engine: s.voiceEngine, lang: s.voiceLang || s.lang, size: s.voiceSize, resolved: voiceEngineFor(s) } };
 }
 
 // ---------- Markdown kopyaları ----------
@@ -139,6 +150,20 @@ ipcMain.handle('settings:get', () => publicSettings(loadSettings()));
 ipcMain.handle('settings:set', (_e, patch) => {
   const s = loadSettings();
   if (patch.lang === 'en' || patch.lang === 'tr') { s.lang = patch.lang; LANG = patch.lang; }
+  if (patch.credit === null) s.credit = null;
+  else if (patch.credit && Number.isFinite(+patch.credit.amount) && +patch.credit.amount >= 0) {
+    const since = patch.credit.since || new Date().toISOString();
+    // Aynı gün daha önce harcanan kısım yeni yüklenen krediden düşülmesin
+    const base = patch.credit.since && s.credit && s.credit.since === patch.credit.since ? s.credit.base || 0 : (s.usageDays[since.slice(0, 10)] || { dollars: 0 }).dollars;
+    s.credit = { amount: Math.round(+patch.credit.amount * 100) / 100, since, base };
+  }
+  if (typeof patch.adminKey === 'string') {
+    const k = patch.adminKey.trim();
+    if (!k) s.adminKeyEnc = null;
+    else if (!/^sk-ant-admin/.test(k)) throw new Error(T('Bu bir Admin anahtarı değil. Admin anahtarları sk-ant-admin ile başlar.', 'This is not an Admin key. Admin keys start with sk-ant-admin.'));
+    else if (safeStorage.isEncryptionAvailable()) s.adminKeyEnc = safeStorage.encryptString(k).toString('base64');
+    else throw new Error(T('Bu bilgisayarda şifreli saklama kullanılamıyor.', 'Encrypted storage is not available on this computer.'));
+  }
   if (patch.provider && PROVIDERS[patch.provider]) s.provider = patch.provider;
   if (['auto', 'local', 'openai', 'gemini'].includes(patch.voiceEngine)) s.voiceEngine = patch.voiceEngine;
   if (typeof patch.voiceLang === 'string' && /^[a-z]{2}$/.test(patch.voiceLang)) s.voiceLang = patch.voiceLang;
@@ -202,6 +227,30 @@ ipcMain.handle('voice:transcribe', async (e, samples) => {
     if (engine === 'local') return { error: T('Bilgisayardaki ses modeli çalışmadı. İlk kullanımda model indirilir; internet bağlantını kontrol edip tekrar dene.', 'The on-computer speech model didn’t work. It is downloaded on first use; check your internet connection and try again.') + (err && err.message ? ` (${String(err.message).slice(0, 120)})` : '') };
     return { error: T('Ses yazıya çevrilemedi: ', 'Couldn’t transcribe the voice message: ') + String((err && err.message) || '').slice(0, 200) };
   }
+});
+// ---------- Kesin harcama (Admin API) ----------
+ipcMain.handle('billing:report', async () => {
+  const s = loadSettings(); const key = adminKey(s);
+  if (!key) return null;
+  const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
+  const since = s.credit ? new Date(s.credit.since) : monthStart;
+  const from = new Date(Math.min(since.getTime(), monthStart.getTime())); from.setUTCHours(0, 0, 0, 0);
+  const days = {};
+  try {
+    let page = null;
+    for (let n = 0; n < 20; n++) {
+      const q = new URLSearchParams({ starting_at: from.toISOString(), bucket_width: '1d', limit: '31' });
+      if (page) q.set('page', page);
+      const res = await fetch(`https://api.anthropic.com/v1/organizations/cost_report?${q}`, { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, signal: AbortSignal.timeout(20000) });
+      if (!res.ok) { const st = res.status; return { error: st === 401 || st === 403 ? T('Admin anahtarı kabul edilmedi.', 'The Admin key was not accepted.') : T(`Harcama raporu alınamadı (${st}).`, `Couldn’t get the cost report (${st}).`) }; }
+      const j = await res.json();
+      for (const b of j.data || []) days[String(b.starting_at).slice(0, 10)] = (b.results || []).reduce((t, r) => t + (parseFloat(r.amount) || 0), 0) / 100;
+      if (!j.has_more || !j.next_page) break;
+      page = j.next_page;
+    }
+  } catch { return { error: T('Harcama raporu alınamadı. İnternet bağlantını kontrol et.', 'Couldn’t get the cost report. Check your internet connection.') }; }
+  const sum = (d0) => Object.entries(days).filter(([d]) => d >= d0).reduce((t, [, v]) => t + v, 0);
+  return { exact: true, month: sum(monthStart.toISOString().slice(0, 10)), today: days[dayKey()] || 0, sinceCredit: s.credit ? Math.max(0, sum(s.credit.since.slice(0, 10)) - (s.credit.base || 0)) : null, days };
 });
 // ---------- Kısa ad ve özet ----------
 ipcMain.handle('ai:brief', async (_e, req) => {
@@ -441,17 +490,26 @@ ipcMain.handle('export:save', async (_e, { name, content }) => {
 
 // ---------- Claude ----------
 const running = new Map();
+const costOf = (model, u) => { const p = PRICES[model]; return p ? ((u.input_tokens || 0) * p[0] + (u.output_tokens || 0) * p[1] + (u.cache_read_input_tokens || 0) * p[2] + (u.cache_creation_input_tokens || 0) * p[3]) / 1e6 : null; };
+const dayKey = () => new Date().toISOString().slice(0, 10);
+// Harcamayı aya ve güne ekler; bu isteğin dolar tutarını döndürür (fiyatı bilinmeyen modelde null)
 function addUsage(model, u, countMessage) {
-  const p = PRICES[model];
-  const dollars = p ? ((u.input_tokens || 0) * p[0] + (u.output_tokens || 0) * p[1] +
-    (u.cache_read_input_tokens || 0) * p[2] + (u.cache_creation_input_tokens || 0) * p[3]) / 1e6 : 0;
+  const c = costOf(model, u);
+  const dollars = c || 0;
   const tokens = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
   const s2 = loadSettings();
-  const mk = monthKey();
+  const mk = monthKey(), dk = dayKey();
   const cur = s2.usage[mk] || { dollars: 0, messages: 0, tokens: 0 };
   s2.usage[mk] = { dollars: cur.dollars + dollars, messages: cur.messages + (countMessage ? 1 : 0), tokens: (cur.tokens || 0) + tokens };
+  const dd = s2.usageDays[dk] || { dollars: 0, messages: 0 };
+  s2.usageDays[dk] = { dollars: dd.dollars + dollars, messages: dd.messages + (countMessage ? 1 : 0) };
+  // Sadece son 60 gün tutulur
+  const keys = Object.keys(s2.usageDays).sort(); while (keys.length > 60) delete s2.usageDays[keys.shift()];
   saveSettings(s2);
+  lastCost = c;
+  return c;
 }
+let lastCost = null;
 // Kısa yardımcı istekler (dal önerisi, ilgili parça seçimi): seçili sağlayıcının küçük modeliyle
 async function askSmall(s, system, user, maxTokens) {
   const a = active(s);
@@ -502,7 +560,7 @@ ipcMain.handle('ai:pick', async (_e, req) => {
     const text = (await askSmall(s, 'You pick excerpts from the other branches of a user\'s thought tree that are directly related to a new message. Only pick truly related ones: those about the same person, concept, question or idea. If unsure, don\'t pick. Answer only with the excerpt numbers separated by commas, at most 5. If none are related, write only "none".',
       `Current branch: ${req.title}\nNew message: ${req.query}\n\nExcerpts:\n${list}`, 60)).replace(/<think>[\s\S]*?<\/think>/g, '');
     const ids = [...new Set((text.match(/\d+/g) || []).map(Number))].filter((n) => req.items.some((it) => it.i === n)).slice(0, 5);
-    return ids;
+    return { ids, cost: lastCost };
   } catch (err) {
     console.error('ilgili parça seçimi başarısız', err && err.message);
     return null;
@@ -546,8 +604,9 @@ ipcMain.on('chat:send', async (e, req) => {
       running.set(req.id, stream);
       stream.on('text', (t) => send('chat:delta', { text: t }));
       const final = await stream.finalMessage();
-      addUsage(a.model, final.usage || {}, true);
-      send('chat:done', { stop: final.stop_reason });
+      const u = final.usage || {};
+      const cost = addUsage(a.model, u, true);
+      send('chat:done', { stop: final.stop_reason, usage: { in: u.input_tokens || 0, out: u.output_tokens || 0, cr: u.cache_read_input_tokens || 0, cw: u.cache_creation_input_tokens || 0, model: a.model, usd: cost } });
     } else {
       const ctrl = new AbortController();
       running.set(req.id, { abort: () => ctrl.abort() });
@@ -565,8 +624,8 @@ ipcMain.on('chat:send', async (e, req) => {
       };
       const r = await streamChat({ id: a.id, conf: a.conf, key: a.key, model: a.model, messages, onText, signal: ctrl.signal });
       if (pending && !inThink) send('chat:delta', { text: pending });
-      addUsage(a.model, r.usage, true);
-      send('chat:done', {});
+      const cost = addUsage(a.model, r.usage, true);
+      send('chat:done', { usage: { in: r.usage.input_tokens || 0, out: r.usage.output_tokens || 0, cr: 0, cw: 0, model: a.model, usd: cost } });
     }
   } catch (err) {
     if (err && (err.name === 'APIUserAbortError' || err.name === 'AbortError')) return send('chat:done', { stopped: true });

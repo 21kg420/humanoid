@@ -28,6 +28,10 @@ export const FULL_TOUR = STEPS.map((s) => s.id);
 // Sürüm notları: en yenisi en üstte. "show" varsa “Göster” o adımları oynatır.
 export type News = { version: string; items: { title: () => string; body: () => string; show?: string[] }[] };
 export const NEWS: News[] = [
+  { version: '0.15.0', items: [
+    { title: () => L('Harcamalar', 'Spending'), body: () => L('Üstteki cüzdan kalan krediyi gösterir; tıklayınca bugün, bu ay, mesaj başına ortalama ve en çok harcayan konuşmalar. Her cevabın altında ne kadar tuttuğu, mesaj kutusunun altında göndermeden önce tahmini yazar. İstersen Admin anahtarıyla Console’daki kesin rakamları getirir.', 'The wallet at the top shows the credit left; click it for today, this month, average per message and the costliest conversations. Each reply shows what it cost, and the message box shows an estimate before you send. With an Admin key it shows the exact Console numbers.'), show: ['chat'] },
+    { title: () => L('Yapay zekâ silebiliyor (onayla)', 'The AI can delete (with your OK)'), body: () => L('“Şu dalı sil” dersen önce bir onay kutusu çıkar; Sil’e basmadan hiçbir şey silinmez.', 'Say “delete that branch” and a confirmation box appears first; nothing is deleted until you press Delete.') },
+  ] },
   { version: '0.14.1', items: [
     { title: () => L('Birleştirmeler daha net', 'Clearer merges'), body: () => L('Birleşik konuşmalar artık kaynaklarının önünde duruyor: haritada bir sütun ileride, kanvasta bir halka dışarıda ve kaynaklarının ortasında. Kaynaklar yan yana toplanıyor, çizgiler üst üste binmiyor.', 'Merged conversations now sit in front of their sources: one column further in the map, one ring further out on the canvas, between their sources. Sources are grouped together so lines don’t pile up.'), show: ['map'] },
   ] },

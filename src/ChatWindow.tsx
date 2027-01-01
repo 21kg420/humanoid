@@ -2,22 +2,22 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Markdown from './Markdown';
 import { COLORS, Conv, paint, Win } from './model';
 import { api, Att } from './api';
-import { L, pct } from './i18n';
+import { L, pct, getLang } from './i18n';
 import { useVoice, MicButton, VoiceBar } from './Voice';
-import { hideBranchBlock } from './model';
+import { hideBranchBlock, MsgCost, PRICES, money } from './model';
 
 type Props = {
-  conv: Conv; win: Win; demo: boolean;
+  conv: Conv; win: Win; demo: boolean; ctxTokens: number; priceModel?: string;
   onPatch: (p: Partial<Win>) => void; onFocus: () => void; onClose: () => void;
   onSend: (t: string, atts: Att[]) => void; onStop: () => void; onRetry: () => void; onEdit: (msgId: string, text: string) => void;
   onRename: (t: string) => void; onColor: (c: string) => void; onDelete: () => void;
   chain: Conv[]; childCount: number; branchFrom: { title: string; text: string } | null;
   onToggleExclude: (id: string) => void; onBranch: (msgId: string | null, text: string) => void; onOpenConv: (id: string) => void;
-  onStartMerge: () => void; onSplit: () => void; onBrief: () => void; mergedFrom: string[];
+  onStartMerge: () => void; onSplit: () => void; onBrief: () => void; onConfirmDelete: (msgId: string, yes: boolean) => void; mergedFrom: string[];
   pinned: boolean; zoom: number; onTogglePin: () => void; onExport: () => void;
   onAcceptSuggest: (msgId: string, title: string) => void; onDismissSuggest: (msgId: string) => void;
 };
-export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose, onSend, onStop, onRetry, onEdit, onRename, onColor, onDelete, chain, childCount, branchFrom, onToggleExclude, onBranch, onOpenConv, onStartMerge, onSplit, onBrief, mergedFrom, pinned, zoom, onTogglePin, onExport, onAcceptSuggest, onDismissSuggest }: Props) {
+export default function ChatWindow({ conv, win, demo, ctxTokens, priceModel, onPatch, onFocus, onClose, onSend, onStop, onRetry, onEdit, onRename, onColor, onDelete, chain, childCount, branchFrom, onToggleExclude, onBranch, onOpenConv, onStartMerge, onSplit, onBrief, onConfirmDelete, mergedFrom, pinned, zoom, onTogglePin, onExport, onAcceptSuggest, onDismissSuggest }: Props) {
   const [ctxOpen, setCtxOpen] = useState(false);
   const excluded = new Set(conv.excluded || []);
   const nIncl = chain.filter((a) => !excluded.has(a.id)).length;
@@ -178,6 +178,14 @@ export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose,
               </div>
             ) : m.role === 'user' ? (m.text ? <div className="bubble-text">{m.text}</div> : null) : <Markdown text={(m.streaming ? hideBranchBlock(m.text) : m.text) || (m.streaming ? '…' : '')} />}
             {m.streaming && <button className="stop-inline" onClick={onStop}><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" /></svg>{L('Cevabı durdur', 'Stop the reply')}</button>}
+            {m.pendingDelete && m.pendingDelete.length > 0 && (
+              <div className="suggest danger-box" role="alert">
+                <span>{L('Silinsin mi?', 'Delete?')} <b>{m.pendingDelete.map((p) => p.title + (p.withBranches && p.n ? L(` (+${p.n} alt dal)`, ` (+${p.n} branches)`) : '')).join(', ')}</b>{m.pendingDelete.some((p) => !p.withBranches) && <span className="muted small"> {L('Alt dalları varsa bir üst konuşmaya taşınır.', 'Any branches move up to the parent.')}</span>}</span>
+                <button className="danger" onClick={() => onConfirmDelete(m.id, true)}>{L('Sil', 'Delete')}</button>
+                <button onClick={() => onConfirmDelete(m.id, false)}>{L('Vazgeç', 'Keep')}</button>
+              </div>
+            )}
+            {m.role === 'assistant' && m.cost && !m.streaming && <CostLine c={m.cost} />}
             {m.error && <div className="err" role="alert">{m.error} {m === last && <button className="link" onClick={onRetry}>{L('Tekrar dene', 'Retry')}</button>}</div>}
             {m.suggest && !m.suggest.dismissed && !m.streaming && (() => { const u = [...conv.messages.slice(0, conv.messages.indexOf(m))].reverse().find((x) => x.role === 'user'); return (
               <div className="suggest" role="note">
@@ -212,6 +220,7 @@ export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose,
           onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }} />
         {busy ? <button onClick={onStop}>{L('Durdur', 'Stop')}</button> : <button className="primary" disabled={!draft.trim() && !pending.length} onClick={submit}>{L('Gönder', 'Send')}</button>}
       </footer>
+      {priceModel && !busy && <SendEstimate model={priceModel} ctx={ctxTokens} draft={draft} files={pending.length} first={!conv.messages.length} />}
       {['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map((m) => <div key={m} className={'rz rz-' + m} aria-hidden="true" onPointerDown={(e) => drag(e, m)} />)}
       <div className="grip" aria-hidden="true" onPointerDown={(e) => drag(e, 'se')} />
       {dragOver && <div className="dropzone" aria-hidden="true">{L('Dosyaları buraya bırak', 'Drop files here')}</div>}
@@ -231,5 +240,32 @@ function AttList({ atts }: { atts: Att[] }) {
         ? <button key={a.id} className="att-img" title={a.name + L(' (açmak için tıkla)', ' (click to open)')} onClick={() => api.openFile(a.rel)}><img src={a.thumb} alt={a.name} /></button>
         : <button key={a.id} className="att-chip" title={L("Açmak için tıkla", "Click to open")} onClick={() => api.openFile(a.rel)}><FileIcon kind={a.kind} /><span className="att-name">{a.name}</span><span className="muted small">{mb(a.size)}</span></button>)}
     </div>
+  );
+}
+
+const fmt = (n?: number) => (n || 0).toLocaleString(getLang() === 'tr' ? 'tr-TR' : 'en-US');
+const shortModel = (m?: string) => (m || '').replace(/^claude-/, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/^./, (x) => x.toUpperCase());
+// Cevabın altında: ne kadar tuttu, kaç token gitti ve geldi, önbellekten ne kadarı okundu
+function CostLine({ c }: { c: MsgCost }) {
+  const total = (c.usd ?? 0) + (c.aux ?? 0);
+  const cached = c.cr || 0;
+  return (
+    <div className="cost-line" title={L('Bu cevabın maliyeti. Dallar arası arama gibi küçük yardımcı istekler de dahil.', 'What this reply cost, including small helper requests such as searching other branches.')}>
+      <span>{c.usd == null ? L('fiyatı bilinmiyor', 'price unknown') : money(total)}</span>
+      <span>{L(`${fmt((c.in || 0) + (c.cr || 0) + (c.cw || 0))} giden · ${fmt(c.out)} gelen token`, `${fmt((c.in || 0) + (c.cr || 0) + (c.cw || 0))} in · ${fmt(c.out)} out tokens`)}</span>
+      {cached > 0 && <span className="cached">{L(`${fmt(cached)} önbellekten (%90 ucuz)`, `${fmt(cached)} from cache (90% cheaper)`)}</span>}
+      {c.model && <span>{shortModel(c.model)}</span>}
+    </div>
+  );
+}
+// Göndermeden önce: bu mesajın yaklaşık maliyeti (bağlamın önbellekte olup olmamasına ve cevabın uzunluğuna göre aralık)
+function SendEstimate({ model, ctx, draft, files, first }: { model: string; ctx: number; draft: string; files: number; first: boolean }) {
+  const p = PRICES[model]; if (!p) return null;
+  const input = ctx + Math.round(draft.length / 3.5) + files * 1500;
+  const newPart = Math.round(draft.length / 3.5) + files * 1500 + 300;
+  const low = (first ? input * p[0] : (input - newPart) * p[2] + newPart * p[0]) / 1e6 + 250 * p[1] / 1e6;
+  const high = input * p[0] / 1e6 + 1200 * p[1] / 1e6;
+  return (
+    <div className="send-estimate">{L('Bu mesaj ≈', 'This message ≈')} <b>{money(low)}–{money(high)}</b> · {L(`bağlam ${fmt(input)} token`, `context ${fmt(input)} tokens`)}</div>
   );
 }

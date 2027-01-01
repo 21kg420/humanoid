@@ -3,8 +3,8 @@ export type ImportItem = { id: string; title: string; updated: string; count: nu
 export type ImportConv = { id: string; title: string; created: string; updated: string; messages: { role: 'user' | 'assistant'; text: string; at: string }[] };
 export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'ollama' | 'custom';
 export type ProviderConf = { model: string; helperModel: string; baseUrl: string; hasKey: boolean };
-export type Settings = { provider: ProviderId; providerName: string; providers: Record<ProviderId, ProviderConf>; model: string; lang?: 'en' | 'tr'; dataDir: string; hasKey: boolean; monthDollars: number; monthMessages: number; monthTokens: number; voice?: { engine: 'auto' | 'local' | 'openai' | 'gemini'; lang: string; size: 'base' | 'small'; resolved: 'local' | 'openai' | 'gemini' } };
-export type SettingsPatch = { voiceEngine?: 'auto' | 'local' | 'openai' | 'gemini'; voiceLang?: string; voiceSize?: 'base' | 'small'; provider?: ProviderId; model?: string; helperModel?: string; baseUrl?: string; apiKey?: string; lang?: 'en' | 'tr' };
+export type Settings = { provider: ProviderId; providerName: string; providers: Record<ProviderId, ProviderConf>; model: string; lang?: 'en' | 'tr'; dataDir: string; hasKey: boolean; monthDollars: number; monthMessages: number; monthTokens: number; todayDollars?: number; spentSinceCredit?: number; credit?: { amount: number; since: string } | null; hasAdmin?: boolean; voice?: { engine: 'auto' | 'local' | 'openai' | 'gemini'; lang: string; size: 'base' | 'small'; resolved: 'local' | 'openai' | 'gemini' } };
+export type SettingsPatch = { credit?: { amount: number; since?: string } | null; adminKey?: string; voiceEngine?: 'auto' | 'local' | 'openai' | 'gemini'; voiceLang?: string; voiceSize?: 'base' | 'small'; provider?: ProviderId; model?: string; helperModel?: string; baseUrl?: string; apiKey?: string; lang?: 'en' | 'tr' };
 export type UpdateInfo = { current: string; latest?: string | null; available?: boolean; notes?: string; error?: string };
 export type Att = { id: string; name: string; kind: 'pdf' | 'image' | 'docx' | 'pptx' | 'xlsx' | 'text'; mime: string; size: number; rel: string; thumb?: string | null };
 export type ApiMsg = { role: 'user' | 'assistant'; content: string; attachments?: Att[] };
@@ -15,7 +15,8 @@ type Api = {
   getSettings(): Promise<Settings>; setSettings(p: SettingsPatch): Promise<Settings>; listModels(): Promise<{ models?: string[]; error?: string }>; transcribe(samples: Float32Array): Promise<{ text?: string; engine?: string; error?: string }>;
   importOpen(): Promise<{ file?: string; items?: ImportItem[]; error?: string } | null>; importGet(ids: string[]): Promise<ImportConv[]>; split(req: { title: string; items: { i: number; role: string; text: string }[] }): Promise<{ title: string; from: number; to: number }[] | null>; brief(req: { title: string; text: string }): Promise<{ title: string; summary: string } | null>;
   chooseFolder(): Promise<Settings>; openFolder(): Promise<string>; makeBackup(): Promise<string | null>;
-  send(req: ChatReq): void; stop(id: string): void; pick(req: PickReq): Promise<number[] | null>;
+  send(req: ChatReq): void; stop(id: string): void; pick(req: PickReq): Promise<{ ids: number[]; cost: number | null } | null>;
+  billingReport(): Promise<{ exact?: boolean; month?: number; today?: number; sinceCredit?: number | null; error?: string } | null>;
   pickFiles(): Promise<(Att | { error: string })[]>; importPaths(p: string[]): Promise<(Att | { error: string })[]>;
   exportSave(name: string, content: string): Promise<string | null>;
   checkUpdate(): Promise<UpdateInfo>; installUpdate(): Promise<{ ok?: boolean; error?: string }>; appVersion(): Promise<string>; suggest(req: { title: string; recent: string; siblings: string[] }): Promise<string | null>;
@@ -36,7 +37,7 @@ function browserMock(): Api {
     setSettings: async (p) => { settings = { ...settings, ...(p.provider ? { provider: p.provider } : {}), ...(p.model ? { model: p.model } : {}), ...(p.lang ? { lang: p.lang } : {}), ...(typeof p.apiKey === 'string' ? { hasKey: !!p.apiKey.trim() } : {}) }; return settings; },
     listModels: async () => ({ models: [] }),
     transcribe: async () => ({ error: 'Not available in the browser preview.' }),
-    importOpen: async () => null, importGet: async () => [], split: async () => null, brief: async () => null,
+    importOpen: async () => null, importGet: async () => [], split: async () => null, brief: async () => null, billingReport: async () => null,
     chooseFolder: async () => settings, openFolder: async () => '', makeBackup: async () => 'yedek.json',
     send: (req) => {
       const words = (req.demoText || 'Deneme modu').split(/(?<= )/);

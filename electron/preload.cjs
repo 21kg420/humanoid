@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('humanoid', {
   importOpen: () => ipcRenderer.invoke('import:open'),
   split: (req) => ipcRenderer.invoke('ai:split', req),
   brief: (req) => ipcRenderer.invoke('ai:brief', req),
+  billingReport: () => ipcRenderer.invoke('billing:report'),
   importGet: (ids) => ipcRenderer.invoke('import:get', ids),
   chooseFolder: () => ipcRenderer.invoke('folder:choose'),
   openFolder: () => ipcRenderer.invoke('folder:open'),

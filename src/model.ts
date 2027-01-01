@@ -1,6 +1,15 @@
 import type { Att, ApiMsg } from './api';
 import { L, getLang } from './i18n';
-export type Msg = { id: string; role: 'user' | 'assistant'; text: string; at: string; streaming?: boolean; error?: string; related?: { convId: string; title: string; n: number }[]; created?: { convId: string; title: string }[]; changed?: string[]; viaAsk?: boolean; attachments?: Att[]; suggest?: { title: string; dismissed?: boolean } };
+export type Msg = { id: string; role: 'user' | 'assistant'; text: string; at: string; streaming?: boolean; error?: string; related?: { convId: string; title: string; n: number }[]; created?: { convId: string; title: string }[]; changed?: string[]; viaAsk?: boolean; cost?: MsgCost; pendingDelete?: { convId: string; title: string; withBranches: boolean; n: number }[]; attachments?: Att[]; suggest?: { title: string; dismissed?: boolean } };
+// Bir cevabın maliyeti: token sayıları ve dolar (fiyatı bilinmeyen modelde null). aux: dallar arası arama gibi yardımcı istekler.
+export type MsgCost = { usd?: number | null; in?: number; out?: number; cr?: number; cw?: number; model?: string; aux?: number };
+// Dolar / milyon token: girdi, çıktı, önbellekten okuma, önbelleğe yazma (ana süreçtekiyle aynı)
+export const PRICES: Record<string, [number, number, number, number]> = {
+  'claude-sonnet-5-6': [2, 10, 0.10, 2.5],
+  'claude-opus-5-6': [4, 20, 0.20, 5],
+  'claude-haiku-5-5': [0.10, 0.50, 0.01, 0.125],
+};
+export const money = (v: number) => (v === 0 ? '$0' : v < 0.001 ? '<$0.001' : v < 0.1 ? '$' + v.toFixed(3) : '$' + v.toFixed(2));
 export type Conv = {
   id: string; projectId: string; title: string; color: string; x: number; y: number; createdAt: string; updatedAt: string; messages: Msg[];
   brief?: string; briefAt?: number; autoTitle?: boolean; // yapay zekânın yazdığı kısa özet, o sıradaki mesaj sayısı, ad otomatik mi
@@ -108,13 +117,14 @@ export function freeSpot(parent: { x: number; y: number }, others: { x: number; 
 // Model, cevabının sonuna bu biçimde bir blok yazınca uygulama dalları kendisi oluşturur.
 export const BRANCH_FENCE = 'humanoid-actions';
 function branchToolText(children: string[], others: string[] = []) {
-  return `\n\nYou CAN act on the user's canvas. You can create branches (new conversation bubbles), write into existing branches, merge conversations, move branches under other conversations, change the color of conversations, and rename them. Do it whenever the user asks for it or clearly wants it. Never say you can't do these things and never tell the user to do them by hand. To act, write your normal short reply first, then at the very end add exactly one fenced code block with the language tag ${BRANCH_FENCE} containing a JSON array of actions:
+  return `\n\nYou CAN act on the user's canvas. You can create branches (new conversation bubbles), write into existing branches, merge conversations, move branches under other conversations, delete conversations (after the user confirms), change the color of conversations, and rename them. Do it whenever the user asks for it or clearly wants it. Never say you can't do these things and never tell the user to do them by hand. To act, write your normal short reply first, then at the very end add exactly one fenced code block with the language tag ${BRANCH_FENCE} containing a JSON array of actions:
 - Create a branch: {"type": "branch", "title": short title (max 5 words), "parent": optional title of another branch in the same array to nest under it (omit to place it directly under this conversation), "note": optional Markdown text that becomes the branch's first message from you (starting notes, the plan, or material the user gave for it), "color": optional color}
 - Change a color: {"type": "color", "target": "this" for this conversation, or the exact title of another conversation or of a branch in the same array, "color": a color name (blue, red, green, yellow, purple, black, pink, teal, orange, gray) or a hex code like "#7A3FB0"; add "withBranches": true to also recolor everything under it}
 - Rename: {"type": "rename", "target": "this" or a conversation title, "title": new title}
 - Write your own message into another conversation or branch: {"type": "note", "target": its exact title (or the title of a branch in the same array), "text": Markdown}. Use this to put an analysis or notes where they belong, e.g. the sound analysis into the sound branch, instead of only answering here.
 - Merge conversations into one: {"type": "merge", "target": title of the conversation that should know the others (an existing one, or a branch you create in the same array), "sources": [titles of the conversations to merge into it]}. The target then sees the full text of every source, and the canvas and mind map show dashed merge links. The sources themselves stay where they are.
 - Move a conversation under another one: {"type": "move", "target": title of the conversation to move, "parent": title of its new parent (an existing one or a branch created in the same array), or "none" to make it a top-level conversation}. Its own branches move with it.
+- Delete a conversation: {"type": "delete", "target": its exact title, "withBranches": true to also delete everything under it (otherwise its branches move up to its parent)}. The user is asked to confirm before anything is deleted, so say in your reply what you asked to delete. Never delete this conversation itself.
 - Send a message in another conversation and let it answer there with its own context: {"type": "ask", "target": its exact title, "text": the message to send as the user}. Use this when the user asks you to write a message to a branch and have it replied to there. At most 4 per reply.
 When you write into other branches, keep your reply here short and say where you put things.
 The app hides the block and carries the actions out; each new branch automatically sees this whole conversation, so don't repeat it in notes. Don't act unless the user wants it.` +
@@ -122,7 +132,7 @@ The app hides the block and carries the actions out; each new branch automatical
     (others.length ? ` Other conversations in this project: ${others.slice(0, 80).join(', ')}. When several conversations share a title they are shown as "Parent > Title"; use that exact form as the target. A plain title means the one closest to this conversation, preferring its own branches.` : '') +
     `\nExample:\n\`\`\`${BRANCH_FENCE}\n[{"type": "branch", "title": "Imagery", "note": "Starting map: ..."}, {"type": "branch", "title": "Water images", "parent": "Imagery"}, {"type": "color", "target": "this", "color": "purple"}]\n\`\`\``;
 }
-export type BranchSpec = { sources?: string[]; type: 'branch' | 'color' | 'rename' | 'note' | 'ask' | 'merge' | 'move'; text?: string; title?: string; parent?: string; note?: string; color?: string; target?: string; withBranches?: boolean };
+export type BranchSpec = { sources?: string[]; type: 'branch' | 'color' | 'rename' | 'note' | 'ask' | 'merge' | 'move' | 'delete'; text?: string; title?: string; parent?: string; note?: string; color?: string; target?: string; withBranches?: boolean };
 const FENCE_RE = /```(?:humanoid-actions|humanoid-branches)\s*([\s\S]*?)(```|$)/;
 const NAMED: Record<string, string> = {
   blue: '#2B66A3', mavi: '#2B66A3', red: '#A94E2A', kırmızı: '#B3261E', kirmizi: '#B3261E', orange: '#C26A1B', turuncu: '#C26A1B',
@@ -147,10 +157,10 @@ export function extractBranches(text: string): { text: string; specs: BranchSpec
     const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.actions) ? raw.actions : Array.isArray(raw?.branches) ? raw.branches : [raw];
     const str = (v: any) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
     specs = arr.filter((b: any) => b && typeof b === 'object').slice(0, 20).map((b: any) => {
-      const type = ['color', 'rename', 'note', 'ask', 'merge', 'move'].includes(b.type) ? b.type : 'branch';
+      const type = ['color', 'rename', 'note', 'ask', 'merge', 'move', 'delete'].includes(b.type) ? b.type : 'branch';
       const sources = Array.isArray(b.sources) ? b.sources.filter((x: any) => typeof x === 'string' && x.trim()).map((x: string) => x.trim()).slice(0, 20) : typeof b.source === 'string' ? [b.source.trim()] : undefined;
       return { sources, type, title: str(b.title)?.slice(0, 60), parent: str(b.parent), note: typeof b.note === 'string' ? b.note : undefined, text: typeof b.text === 'string' ? b.text : typeof b.message === 'string' ? b.message : undefined, color: str(b.color), target: str(b.target), withBranches: !!b.withBranches };
-    }).filter((b: BranchSpec) => (b.type === 'branch' || b.type === 'rename' ? !!b.title : b.type === 'color' ? !!b.color : b.type === 'merge' ? !!(b.target && b.sources?.length) : b.type === 'move' ? !!(b.target && b.parent) : !!(b.target && b.text && b.text.trim())));
+    }).filter((b: BranchSpec) => (b.type === 'branch' || b.type === 'rename' ? !!b.title : b.type === 'color' ? !!b.color : b.type === 'merge' ? !!(b.target && b.sources?.length) : b.type === 'move' ? !!(b.target && b.parent) : b.type === 'delete' ? !!b.target : !!(b.target && b.text && b.text.trim())));
   } catch { specs = []; }
   return { text: text.replace(m[0], '').replace(/\s+$/, ''), specs };
 }
