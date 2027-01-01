@@ -90,7 +90,7 @@ export function buildContext(projectName: string, conv: Conv, convs: Conv[], pen
       const child = chain.find((k) => k.parentId === a.id) || (conv.parentId === a.id ? conv : null);
       system += `\n\n<parent_conversation title="${a.title.replace(/"/g, "'")}">`;
       for (const m of a.messages.filter(done)) {
-        system += `\n${m.role === 'user' ? 'User' : 'Claude'}: ${m.text}`;
+        system += `\n${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text}`;
         if (m.attachments?.length) system += ` [attached: ${m.attachments.map((x) => x.name).join(', ')}]`;
         if (child && m.id === child.branchMsgId) system += `\n[the branch «${child.title}» was opened after this message]`;
       }
@@ -116,8 +116,8 @@ export function buildContext(projectName: string, conv: Conv, convs: Conv[], pen
   const q = pendingUserText.replace(/\s+/g, ' ').slice(0, 120);
   const tr = getLang() === 'tr';
   let demo = tr
-    ? `**Deneme modu:** bu cevap Claude’dan gelmiyor, ücret yok.\n\nSorduğun: «${q}${pendingUserText.length > 120 ? '…' : ''}»\n\nGerçek modda Claude şunları görecekti:\n\n- Bu konuşmanın kendi geçmişi: ${own} mesaj`
-    : `**Demo mode:** this reply doesn’t come from Claude and costs nothing.\n\nYou asked: «${q}${pendingUserText.length > 120 ? '…' : ''}»\n\nIn real mode Claude would have seen:\n\n- This conversation’s own history: ${own} messages`;
+    ? `**Deneme modu:** bu cevap yapay zekâdan gelmiyor, ücret yok.\n\nSorduğun: «${q}${pendingUserText.length > 120 ? '…' : ''}»\n\nGerçek modda yapay zekâ şunları görecekti:\n\n- Bu konuşmanın kendi geçmişi: ${own} mesaj`
+    : `**Demo mode:** this reply doesn’t come from an AI and costs nothing.\n\nYou asked: «${q}${pendingUserText.length > 120 ? '…' : ''}»\n\nIn real mode the AI would have seen:\n\n- This conversation’s own history: ${own} messages`;
   for (const a of included) demo += tr ? `\n- ${a.title}: ${a.messages.filter(done).length} mesaj (tam)` : `\n- ${a.title}: ${a.messages.filter(done).length} messages (full)`;
   for (const a of chain.filter((x) => excluded.has(x.id))) demo += tr ? `\n- ${a.title}: dahil değil` : `\n- ${a.title}: not included`;
   if (!chain.length) demo += tr ? `\n- Bu bir kök konuşma, üst konuşması yok` : `\n- This is a root conversation with no parents`;
@@ -126,7 +126,7 @@ export function buildContext(projectName: string, conv: Conv, convs: Conv[], pen
   if (related.length) {
     const g: Record<string, number> = {}; related.forEach((p) => (g[p.title] = (g[p.title] || 0) + 1));
     demo += (tr ? `\n\nBaşka dallardan ilgili bulunan parçalar:\n` : `\n\nRelated excerpts found in other branches:\n`) + Object.entries(g).map(([t, n]) => (tr ? `\n- ${t}: ${n} parça` : `\n- ${t}: ${n} excerpt${n > 1 ? 's' : ''}`)).join('');
-    demo += tr ? `\n\n*Deneme modunda ilgili parçalar sadece kelime eşleşmesiyle bulunuyor; gerçek modda bu işi Haiku yapar ve anlamca ilgili olanları da yakalar.*` : `\n\n*In demo mode related excerpts are found by word matching only; in real mode Haiku does this and also catches parts that are related in meaning.*`;
+    demo += tr ? `\n\n*Deneme modunda ilgili parçalar sadece kelime eşleşmesiyle bulunuyor; gerçek modda bu işi yapay zekâ yapar ve anlamca ilgili olanları da yakalar.*` : `\n\n*In demo mode related excerpts are found by word matching only; in real mode the AI does this and also catches parts that are related in meaning.*`;
   }
   demo += tr ? `\n\nBağlamın büyüklüğü yaklaşık ${tokens.toLocaleString('tr-TR')} token.` : `\n\nThe context is about ${tokens.toLocaleString('en-US')} tokens.`;
   if (fileTokens) demo += tr ? `\n\n*Dosyaların token tahmini kaba bir hesap; PDF’lerde sayfa başına yaklaşık 1.500–3.000 token tutar.*` : `\n\n*The token estimate for files is rough; PDFs take about 1,500–3,000 tokens per page.*`;
@@ -149,7 +149,7 @@ export function relatedCandidates(convs: Conv[], conv: Conv, query: string): Can
     for (let i = 0; i < ms.length; i++) {
       if (ms[i].role !== 'user') continue;
       const a = ms[i + 1] && ms[i + 1].role === 'assistant' ? ms[i + 1] : null;
-      const text = `User: ${ms[i].text}${a ? `\nClaude: ${a.text}` : ''}`;
+      const text = `User: ${ms[i].text}${a ? `\nAssistant: ${a.text}` : ''}`;
       const ws = new Set(words(text).map(stem));
       let score = titleHit ? 3 : 0; q.forEach((w) => { if (ws.has(w)) score += 1; });
       out.push({ i: 0, convId: c.id, title: c.title, text: text.length > 1800 ? text.slice(0, 1800) + '…' : text, snippet: text.replace(/\s+/g, ' ').slice(0, 260), score, at: a?.at || ms[i].at });
@@ -275,7 +275,7 @@ function msgsMd(c: Conv, level = '###') {
   const out: string[] = [];
   for (const x of c.messages) {
     if (x.streaming || (!x.text.trim() && !x.attachments?.length)) continue;
-    const who = x.role === 'user' ? L('Sen', 'You') : 'Claude';
+    const who = x.role === 'user' ? L('Sen', 'You') : L('Yapay zekâ', 'AI');
     out.push(level ? `${level} ${who}  ·  ${stamp(x.at)}` : `**${who}**  ·  ${stamp(x.at)}`, '');
     if (x.attachments?.length) out.push(...x.attachments.map((a) => `> ${L('Ek', 'Attachment')}: ${a.name}`), '');
     out.push(x.text, '');
@@ -286,7 +286,7 @@ export function exportConversation(projectName: string, conv: Conv, convs: Conv[
   const chain = contextChain(convs, conv);
   const lines = [`# ${conv.title}`, '', `${L('Proje', 'Project')}: ${projectName}  `, `${L('Yol', 'Path')}: ${[...chain.map((a) => a.title), conv.title].join(' → ')}  `, `${L('Dışa aktarıldı', 'Exported')}: ${stamp(now())}`, ''];
   if (chain.length) {
-    lines.push(L('## Bağlam: üst konuşmalar', '## Context: parent conversations'), '', L('_Bu dalın Claude’a gönderilen üst konuşmaları, olduğu gibi._', '_The parent conversations sent to Claude for this branch, as they are._'), '');
+    lines.push(L('## Bağlam: üst konuşmalar', '## Context: parent conversations'), '', L('_Bu dalın yapay zekâya gönderilen üst konuşmaları, olduğu gibi._', '_The parent conversations sent to the AI for this branch, as they are._'), '');
     for (const a of chain) lines.push(`### ${a.title}${(conv.excluded || []).includes(a.id) ? L(' (bu dala dahil edilmiyor)', ' (not included in this branch)') : ''}`, '', msgsMd(a, '####'));
   }
   lines.push(`## ${conv.title}`, '', msgsMd(conv));

@@ -1,6 +1,6 @@
 # Humanoid
 
-An infinite canvas for AI conversations. Every conversation is a bubble: conversations branch off, merge, and show up as a tree in the mind map on the left.
+An infinite canvas for AI conversations with Claude, ChatGPT, Gemini, local Ollama models and other OpenAI-compatible services. Every conversation is a bubble: conversations branch off, merge, and show up as a tree in the mind map on the left.
 
 The app is available in **English** and **Turkish** (Settings → Appearance → Language).
 
@@ -12,9 +12,19 @@ The app is available in **English** and **Turkish** (Settings → Appearance →
 
 After the first install, new versions come from inside the app: an "Update" bar appears at the top, or go to Settings → Updates.
 
-## Connecting Claude
+## Connecting an AI
 
-Humanoid talks to Claude through your own API key from the [Claude Console](https://platform.claude.com). Paste it in Settings → AI connection. Without a key the app runs in demo mode: replies are fake and free, so you can try everything first.
+Humanoid works with several AIs. Pick one in Settings → AI connection and paste your own API key:
+
+| Provider | Where to get a key |
+| --- | --- |
+| Claude (Anthropic) | [platform.claude.com](https://platform.claude.com) |
+| ChatGPT (OpenAI) | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) |
+| Gemini (Google) | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
+| Ollama (on your computer) | No key: install [Ollama](https://ollama.com/download) and download a model |
+| Other (OpenAI-compatible) | The service's own site, e.g. OpenRouter, DeepSeek, Grok, Mistral |
+
+A ChatGPT or Claude subscription doesn't include API access; API use is billed separately by each provider. Without a key the app runs in demo mode: replies are fake and free, so you can try everything first.
 
 ## Features
 
@@ -28,7 +38,7 @@ Humanoid talks to Claude through your own API key from the [Claude Console](http
 
 ## Privacy
 
-Conversations and files are stored only on your computer, in the `Documents\Humanoid` folder. The API key is stored with Windows encryption. The app only connects to the Claude API (when you send a message) and to GitHub to check for updates.
+Conversations and files are stored only on your computer, in the `Documents\Humanoid` folder. The API key is stored with Windows encryption. The app only connects to the AI provider you chose (when you send a message) and to GitHub to check for updates.
 
 ## Version history
 

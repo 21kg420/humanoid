@@ -4,6 +4,21 @@ Everything that changed in Humanoid, newest first.
 
 Versions before 0.7.0 were built and tested privately before this repository existed, so only their descriptions are listed here; their installers are not published. The screenshots under each version were taken while that version was being tested. From 0.7.0 on, every version has its own installer on the [Releases](../../releases) page.
 
+## v0.8.0
+
+- Works with more AIs, not just Claude. Pick one in Settings → AI connection:
+  - **Claude** (Anthropic)
+  - **ChatGPT** (OpenAI)
+  - **Gemini** (Google)
+  - **Ollama**: models running on your own computer, free and offline
+  - **Other**: any OpenAI-compatible service, such as OpenRouter, DeepSeek, Grok or Mistral
+- Each provider keeps its own API key (stored with Windows encryption) and model, so you can switch back and forth.
+- "Load models" fetches the models your account can use.
+- New "Model for small tasks" setting: branch awareness and branch suggestions use it, so a cheap model keeps costs down.
+- Attachments work with every provider. Images are sent as images; PDFs go to ChatGPT as files and to the others as extracted text.
+- Hidden "thinking" text that some models send is left out of the reply.
+- Usage in Settings now shows messages and tokens for every provider, plus an estimated dollar amount for Claude.
+
 ## v0.7.0
 
 - The app is now in **English and Turkish**. English is the default; switch in Settings → Appearance → Language.

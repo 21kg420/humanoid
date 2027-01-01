@@ -1,5 +1,8 @@
 // Ana süreçle konuşan köprü. Tarayıcıda (geliştirme) açılırsa sahte bir köprü kullanılır.
-export type Settings = { model: string; lang?: 'en' | 'tr'; dataDir: string; hasKey: boolean; monthDollars: number; monthMessages: number };
+export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'ollama' | 'custom';
+export type ProviderConf = { model: string; helperModel: string; baseUrl: string; hasKey: boolean };
+export type Settings = { provider: ProviderId; providerName: string; providers: Record<ProviderId, ProviderConf>; model: string; lang?: 'en' | 'tr'; dataDir: string; hasKey: boolean; monthDollars: number; monthMessages: number; monthTokens: number };
+export type SettingsPatch = { provider?: ProviderId; model?: string; helperModel?: string; baseUrl?: string; apiKey?: string; lang?: 'en' | 'tr' };
 export type UpdateInfo = { current: string; latest?: string | null; available?: boolean; notes?: string; error?: string };
 export type Att = { id: string; name: string; kind: 'pdf' | 'image' | 'docx' | 'pptx' | 'xlsx' | 'text'; mime: string; size: number; rel: string; thumb?: string | null };
 export type ApiMsg = { role: 'user' | 'assistant'; content: string; attachments?: Att[] };
@@ -7,7 +10,7 @@ export type ChatReq = { id: string; system: string; relSystem?: string; messages
 export type PickReq = { title: string; query: string; items: { i: number; title: string; snippet: string }[] };
 type Api = {
   loadData(): Promise<any>; saveData(d: any): Promise<boolean>;
-  getSettings(): Promise<Settings>; setSettings(p: { model?: string; apiKey?: string; lang?: 'en' | 'tr' }): Promise<Settings>;
+  getSettings(): Promise<Settings>; setSettings(p: SettingsPatch): Promise<Settings>; listModels(): Promise<{ models?: string[]; error?: string }>;
   chooseFolder(): Promise<Settings>; openFolder(): Promise<string>; makeBackup(): Promise<string | null>;
   send(req: ChatReq): void; stop(id: string): void; pick(req: PickReq): Promise<number[] | null>;
   pickFiles(): Promise<(Att | { error: string })[]>; importPaths(p: string[]): Promise<(Att | { error: string })[]>;
@@ -21,12 +24,14 @@ function browserMock(): Api {
   const listeners: Record<string, ((p: any) => void)[]> = {};
   const emit = (ch: string, p: any) => (listeners[ch] || []).forEach((f) => f(p));
   const stopped = new Set<string>();
-  let settings: Settings = { model: 'claude-sonnet-5-6', dataDir: 'Belgeler\\Humanoid', hasKey: false, monthDollars: 0, monthMessages: 0 };
+  const conf = (): ProviderConf => ({ model: '', helperModel: '', baseUrl: '', hasKey: false });
+  let settings: Settings = { provider: 'anthropic', providerName: 'Claude', providers: { anthropic: { ...conf(), model: 'claude-sonnet-5-6' }, openai: conf(), gemini: conf(), ollama: conf(), custom: conf() }, model: 'claude-sonnet-5-6', dataDir: 'Belgeler\\Humanoid', hasKey: false, monthDollars: 0, monthMessages: 0, monthTokens: 0 };
   return {
     loadData: async () => { try { return JSON.parse(localStorage.getItem('humanoid') || 'null'); } catch { return null; } },
     saveData: async (d) => { try { localStorage.setItem('humanoid', JSON.stringify(d)); } catch {} return true; },
     getSettings: async () => settings,
-    setSettings: async (p) => { settings = { ...settings, ...(p.model ? { model: p.model } : {}), ...(p.lang ? { lang: p.lang } : {}), ...(typeof p.apiKey === 'string' ? { hasKey: !!p.apiKey.trim() } : {}) }; return settings; },
+    setSettings: async (p) => { settings = { ...settings, ...(p.provider ? { provider: p.provider } : {}), ...(p.model ? { model: p.model } : {}), ...(p.lang ? { lang: p.lang } : {}), ...(typeof p.apiKey === 'string' ? { hasKey: !!p.apiKey.trim() } : {}) }; return settings; },
+    listModels: async () => ({ models: [] }),
     chooseFolder: async () => settings, openFolder: async () => '', makeBackup: async () => 'yedek.json',
     send: (req) => {
       const words = (req.demoText || 'Deneme modu').split(/(?<= )/);

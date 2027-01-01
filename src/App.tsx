@@ -109,7 +109,7 @@ function Workspace() {
     const siblings = d.convs.filter((x) => x.parentId === c.id).map((x) => x.title);
     let title: string | null = null;
     if (demo) title = naiveSuggest({ ...c, messages: c.messages.slice(0, i) }, u.text);
-    else title = await api.suggest({ title: c.title, siblings, recent: c.messages.slice(Math.max(0, i - 4), i + 1).map((m) => `${m.role === 'user' ? 'User' : 'Claude'}: ${m.text.slice(0, 700)}`).join('\n') });
+    else title = await api.suggest({ title: c.title, siblings, recent: c.messages.slice(Math.max(0, i - 4), i + 1).map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text.slice(0, 700)}`).join('\n') });
     if (!title || siblings.some((t) => t.toLocaleLowerCase('tr') === title!.toLocaleLowerCase('tr'))) return;
     setData((dd) => dd && ({ ...dd, convs: dd.convs.map((x) => (x.id === c.id ? { ...x, messages: x.messages.map((m) => (m.id === aid ? { ...m, suggest: { title: title! } } : m)) } : x)) }));
   };

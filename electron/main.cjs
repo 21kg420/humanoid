@@ -4,6 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+const { PROVIDERS, ids: PROVIDER_IDS, baseOf, toChatMessages, streamChat, complete, listModels } = require('./providers.cjs');
 const fs = require('node:fs');
 
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
@@ -28,25 +29,42 @@ const T = (tr, en) => (LANG === 'tr' ? tr : en);
 function loadSettings() {
   const s = readJSON(SETTINGS_FILE(), {});
   LANG = s.lang === 'tr' ? 'tr' : 'en';
+  const providers = s.providers || {};
+  // Eski sürümlerden kalan tek Claude ayarını yeni yapıya taşı
+  if (!providers.anthropic) providers.anthropic = { model: s.model || PROVIDERS.anthropic.model, keyEnc: s.apiKeyEnc || null };
+  for (const id of PROVIDER_IDS) providers[id] = { model: '', helperModel: '', baseUrl: '', keyEnc: null, ...(providers[id] || {}) };
+  if (!providers.anthropic.model) providers.anthropic.model = PROVIDERS.anthropic.model;
   return {
     lang: LANG,
-    model: s.model || 'claude-sonnet-5-6',
+    provider: PROVIDERS[s.provider] ? s.provider : 'anthropic',
+    providers,
     dataDir: s.dataDir || path.join(app.getPath('documents'), 'Humanoid'),
-    apiKeyEnc: s.apiKeyEnc || null,
     usage: s.usage || {},
   };
 }
 function saveSettings(s) { writeJSONAtomic(SETTINGS_FILE(), s); }
-function getApiKey(s) {
-  if (!s.apiKeyEnc) return null;
-  try { return safeStorage.decryptString(Buffer.from(s.apiKeyEnc, 'base64')); } catch { return null; }
+function getApiKey(s, id = s.provider) {
+  const c = s.providers[id];
+  if (!c || !c.keyEnc) return null;
+  try { return safeStorage.decryptString(Buffer.from(c.keyEnc, 'base64')); } catch { return null; }
+}
+// Şu an seçili sağlayıcı: anahtarı, modeli ve kullanılabilir olup olmadığı
+function active(s) {
+  const id = s.provider, conf = s.providers[id], P = PROVIDERS[id];
+  const key = getApiKey(s, id);
+  const model = conf.model || P.model;
+  const usable = !!model && (P.needsKey ? !!key : (id !== 'custom' || !!conf.baseUrl));
+  return { id, conf, key, model, helper: conf.helperModel || P.helper || model, usable, name: P.name };
 }
 const dataFile = (s) => path.join(s.dataDir, 'humanoid-veri.json');
 const monthKey = () => new Date().toISOString().slice(0, 7);
 
 function publicSettings(s) {
-  const m = s.usage[monthKey()] || { dollars: 0, messages: 0 };
-  return { model: s.model, lang: s.lang, dataDir: s.dataDir, hasKey: !!getApiKey(s), monthDollars: m.dollars, monthMessages: m.messages };
+  const m = s.usage[monthKey()] || { dollars: 0, messages: 0, tokens: 0 };
+  const a = active(s);
+  const providers = {};
+  for (const id of PROVIDER_IDS) { const c = s.providers[id]; providers[id] = { model: c.model, helperModel: c.helperModel, baseUrl: c.baseUrl || PROVIDERS[id].base || '', hasKey: !!getApiKey(s, id) }; }
+  return { provider: a.id, providerName: a.name, providers, model: a.model, lang: s.lang, dataDir: s.dataDir, hasKey: a.usable, monthDollars: m.dollars, monthMessages: m.messages, monthTokens: m.tokens || 0 };
 }
 
 // ---------- Markdown kopyaları ----------
@@ -63,7 +81,7 @@ function writeMarkdown(s, data) {
       for (const n of (data.convs || []).filter((x) => x.projectId === p.id)) {
         const lines = [`# ${n.title}`, '', `${T('Proje', 'Project')}: ${p.name}`, `${T('Oluşturuldu', 'Created')}: ${n.createdAt}`, ''];
         for (const m of n.messages || []) {
-          lines.push(m.role === 'user' ? T('## Sen', '## You') : '## Claude', '');
+          lines.push(m.role === 'user' ? T('## Sen', '## You') : T('## Yapay zekâ', '## AI'), '');
           if (m.attachments && m.attachments.length) lines.push(...m.attachments.map((a) => `[${T('Ek', 'Attachment')}: ${a.name}](../../${a.rel.replace(/\\/g, '/')})`), '');
           lines.push(m.text, '');
         }
@@ -110,16 +128,32 @@ ipcMain.handle('data:save', (_e, data) => {
 ipcMain.handle('settings:get', () => publicSettings(loadSettings()));
 ipcMain.handle('settings:set', (_e, patch) => {
   const s = loadSettings();
-  if (patch.model && PRICES[patch.model]) s.model = patch.model;
   if (patch.lang === 'en' || patch.lang === 'tr') { s.lang = patch.lang; LANG = patch.lang; }
+  if (patch.provider && PROVIDERS[patch.provider]) s.provider = patch.provider;
+  const c = s.providers[s.provider];
+  if (typeof patch.model === 'string') c.model = patch.model.trim();
+  if (typeof patch.helperModel === 'string') c.helperModel = patch.helperModel.trim();
+  if (typeof patch.baseUrl === 'string') {
+    const u = patch.baseUrl.trim();
+    if (u && !/^https?:\/\/[^\s]+$/i.test(u)) throw new Error(T('Adres http:// ya da https:// ile başlamalı.', 'The address must start with http:// or https://.'));
+    c.baseUrl = u;
+  }
   if (typeof patch.apiKey === 'string') {
     const k = patch.apiKey.trim();
-    if (!k) s.apiKeyEnc = null;
-    else if (safeStorage.isEncryptionAvailable()) s.apiKeyEnc = safeStorage.encryptString(k).toString('base64');
+    if (!k) c.keyEnc = null;
+    else if (safeStorage.isEncryptionAvailable()) c.keyEnc = safeStorage.encryptString(k).toString('base64');
     else throw new Error(T('Bu bilgisayarda şifreli saklama kullanılamıyor.', 'Encrypted storage is not available on this computer.'));
   }
   saveSettings(s);
   return publicSettings(s);
+});
+// Seçili sağlayıcının modellerini getirir
+ipcMain.handle('models:list', async () => {
+  const s = loadSettings(); const a = active(s);
+  if (PROVIDERS[a.id].needsKey && !a.key) return { error: T('Önce API anahtarını kaydet.', 'Save the API key first.') };
+  if (!baseOf(a.id, a.conf) && a.id !== 'anthropic') return { error: T('Önce sunucu adresini yaz.', 'Enter the server address first.') };
+  try { return { models: await listModels({ id: a.id, conf: a.conf, key: a.key }) }; }
+  catch (err) { return { error: errorText(err, a) }; }
 });
 ipcMain.handle('folder:choose', async () => {
   const s = loadSettings();
@@ -306,29 +340,53 @@ ipcMain.handle('export:save', async (_e, { name, content }) => {
 // ---------- Claude ----------
 const running = new Map();
 function addUsage(model, u, countMessage) {
-  const p = PRICES[model] || PRICES['claude-sonnet-5-6'];
-  const dollars = ((u.input_tokens || 0) * p[0] + (u.output_tokens || 0) * p[1] +
-    (u.cache_read_input_tokens || 0) * p[2] + (u.cache_creation_input_tokens || 0) * p[3]) / 1e6;
+  const p = PRICES[model];
+  const dollars = p ? ((u.input_tokens || 0) * p[0] + (u.output_tokens || 0) * p[1] +
+    (u.cache_read_input_tokens || 0) * p[2] + (u.cache_creation_input_tokens || 0) * p[3]) / 1e6 : 0;
+  const tokens = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
   const s2 = loadSettings();
   const mk = monthKey();
-  const cur = s2.usage[mk] || { dollars: 0, messages: 0 };
-  s2.usage[mk] = { dollars: cur.dollars + dollars, messages: cur.messages + (countMessage ? 1 : 0) };
+  const cur = s2.usage[mk] || { dollars: 0, messages: 0, tokens: 0 };
+  s2.usage[mk] = { dollars: cur.dollars + dollars, messages: cur.messages + (countMessage ? 1 : 0), tokens: (cur.tokens || 0) + tokens };
   saveSettings(s2);
+}
+// Kısa yardımcı istekler (dal önerisi, ilgili parça seçimi): seçili sağlayıcının küçük modeliyle
+async function askSmall(s, system, user, maxTokens) {
+  const a = active(s);
+  if (a.id === 'anthropic') {
+    const Anthropic = (await import('@anthropic-ai/sdk')).default;
+    const client = new Anthropic({ apiKey: a.key, timeout: 20000, maxRetries: 1 });
+    const msg = await client.messages.create({ model: a.helper, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] });
+    addUsage(a.helper, msg.usage || {}, false);
+    return (msg.content || []).map((b) => (b.type === 'text' ? b.text : '')).join(' ');
+  }
+  const r = await complete({ id: a.id, conf: a.conf, key: a.key, model: a.helper, system, user, maxTokens });
+  addUsage(a.helper, r.usage, false);
+  return r.text;
+}
+// Hata mesajları (sağlayıcı adıyla)
+function errorText(err, a) {
+  const status = err && err.status;
+  const who = a.name;
+  const raw = String((err && err.message) || '');
+  if (status === 401 || status === 403) return T(`${who} API anahtarını kabul etmedi. Ayarlar’dan kontrol et.`, `${who} didn’t accept the API key. Check it in Settings.`);
+  if (status === 402 || /credit balance|insufficient_quota|billing/i.test(raw)) return T(`${who} hesabında kredi ya da kota kalmamış.`, `Your ${who} account is out of credit or quota.`);
+  if (status === 404) return T(`“${a.model}” modeli bulunamadı. Ayarlar’dan başka bir model seç.`, `The model “${a.model}” wasn’t found. Pick another model in Settings.`) + (raw ? ' (' + raw.slice(0, 160) + ')' : '');
+  if (status === 429) return T('Çok hızlı ya da çok fazla istek gitti. Biraz bekleyip tekrar dene.', 'Too many requests too quickly. Wait a moment and try again.');
+  if (status === 529 || status === 503 || status === 502) return T(`${who} şu an yoğun. Biraz sonra tekrar dene.`, `${who} is busy right now. Try again shortly.`);
+  if (status === 413) return T('Gönderilen dosyalar çok büyük. Bazı dosyaları kaldırıp ya da bağlam listesinden üst konuşmaları kapatıp tekrar dene.', 'The files sent are too large. Remove some files or turn off parent conversations in the context list and try again.');
+  if (status === 400) return T('İstek reddedildi: ', 'Request rejected: ') + raw.slice(0, 240);
+  if (a.id === 'ollama' && /fetch failed|ECONNREFUSED/i.test(raw + String(err && err.cause && err.cause.code))) return T('Ollama’ya ulaşılamadı. Ollama uygulamasının açık olduğundan emin ol.', 'Couldn’t reach Ollama. Make sure the Ollama app is running.');
+  return T(`${who}’a ulaşılamadı. İnternet bağlantını kontrol edip tekrar dene.`, `Couldn’t reach ${who}. Check your internet connection and try again.`);
 }
 // Konuşma yeni bir alt konuya kaydıysa dal adı önerir (Haiku). Anahtar yoksa null.
 ipcMain.handle('ai:suggest', async (_e, req) => {
-  const s = loadSettings(); const key = getApiKey(s);
-  if (!key) return null;
+  const s = loadSettings();
+  if (!active(s).usable) return null;
   try {
-    const Anthropic = (await import('@anthropic-ai/sdk')).default;
-    const client = new Anthropic({ apiKey: key, timeout: 20000, maxRetries: 1 });
-    const msg = await client.messages.create({
-      model: 'claude-haiku-5-5', max_tokens: 30,
-      system: 'In a thought-tree app, you decide whether the last message of a conversation opens a new subtopic that is separate from the main topic and worth developing on its own. Only if a truly new and separate topic was opened, write a branch title of at most 4 words in the language of the conversation, and nothing else. If it continues the same topic, is a small detail, or you are unsure, write only "none".',
-      messages: [{ role: 'user', content: `Conversation title: ${req.title}\nExisting branches: ${(req.siblings || []).join(', ') || 'none'}\n\nLast messages:\n${req.recent}` }],
-    });
-    addUsage('claude-haiku-5-5', msg.usage || {}, false);
-    const t = (msg.content || []).map((b) => (b.type === 'text' ? b.text : '')).join(' ').trim().replace(/^["«“]|["»”.]$/g, '');
+    const out = await askSmall(s, 'In a thought-tree app, you decide whether the last message of a conversation opens a new subtopic that is separate from the main topic and worth developing on its own. Only if a truly new and separate topic was opened, write a branch title of at most 4 words in the language of the conversation, and nothing else. If it continues the same topic, is a small detail, or you are unsure, write only "none".',
+      `Conversation title: ${req.title}\nExisting branches: ${(req.siblings || []).join(', ') || 'none'}\n\nLast messages:\n${req.recent}`, 30);
+    const t = out.replace(/<think>[\s\S]*?<\/think>/g, '').trim().replace(/^["«“]|["»”.]$/g, '');
     if (!t || /^(yok|none)\b/i.test(t) || t.length > 60) return null;
     return t;
   } catch { return null; }
@@ -336,19 +394,11 @@ ipcMain.handle('ai:suggest', async (_e, req) => {
 // Başka dallardaki parçalardan yeni mesajla ilgili olanları Haiku seçer. Anahtar yoksa null döner.
 ipcMain.handle('ai:pick', async (_e, req) => {
   const s = loadSettings();
-  const key = getApiKey(s);
-  if (!key || !req.items || !req.items.length) return null;
+  if (!active(s).usable || !req.items || !req.items.length) return null;
   try {
-    const Anthropic = (await import('@anthropic-ai/sdk')).default;
-    const client = new Anthropic({ apiKey: key, timeout: 20000, maxRetries: 1 });
     const list = req.items.map((it) => `[${it.i}] (${it.title}) ${it.snippet}`).join('\n');
-    const msg = await client.messages.create({
-      model: 'claude-haiku-5-5', max_tokens: 60,
-      system: 'You pick excerpts from the other branches of a user\'s thought tree that are directly related to a new message. Only pick truly related ones: those about the same person, concept, question or idea. If unsure, don\'t pick. Answer only with the excerpt numbers separated by commas, at most 5. If none are related, write only "none".',
-      messages: [{ role: 'user', content: `Current branch: ${req.title}\nNew message: ${req.query}\n\nExcerpts:\n${list}` }],
-    });
-    addUsage('claude-haiku-5-5', msg.usage || {}, false);
-    const text = (msg.content || []).map((b) => (b.type === 'text' ? b.text : '')).join(' ');
+    const text = (await askSmall(s, 'You pick excerpts from the other branches of a user\'s thought tree that are directly related to a new message. Only pick truly related ones: those about the same person, concept, question or idea. If unsure, don\'t pick. Answer only with the excerpt numbers separated by commas, at most 5. If none are related, write only "none".',
+      `Current branch: ${req.title}\nNew message: ${req.query}\n\nExcerpts:\n${list}`, 60)).replace(/<think>[\s\S]*?<\/think>/g, '');
     const ids = [...new Set((text.match(/\d+/g) || []).map(Number))].filter((n) => req.items.some((it) => it.i === n)).slice(0, 5);
     return ids;
   } catch (err) {
@@ -357,20 +407,20 @@ ipcMain.handle('ai:pick', async (_e, req) => {
   }
 });
 const DEMO_EN = [
-  'You are in demo mode: this reply doesn’t come from Claude and costs nothing. ',
+  'You are in demo mode: this reply doesn’t come from an AI and costs nothing. ',
   'For real replies, just enter your API key in **Settings** at the top right.\n\n',
   'Meanwhile you can try everything:\n\n- Drag the bubbles\n- Zoom in and out with the mouse wheel\n- Open several windows side by side\n',
 ];
 const DEMO = [
-  'Deneme modundasın, bu cevap Claude’dan gelmiyor ve hiçbir ücret ödenmiyor. ',
+  'Deneme modundasın, bu cevap bir yapay zekâdan gelmiyor ve hiçbir ücret ödenmiyor. ',
   'Gerçek cevaplar için sağ üstteki **Ayarlar**’dan API anahtarını girmen yeterli.\n\n',
   'Bu sırada her şeyi deneyebilirsin:\n\n- Baloncukları sürükle\n- Fare tekerleğiyle yakınlaş ve uzaklaş\n- Birkaç pencereyi yan yana aç\n',
 ];
 ipcMain.on('chat:send', async (e, req) => {
   const send = (ch, payload) => { if (!e.sender.isDestroyed()) e.sender.send(ch, { id: req.id, ...payload }); };
   const s = loadSettings();
-  const key = getApiKey(s);
-  if (!key) {
+  const a = active(s);
+  if (!a.usable) {
     let stopped = false;
     running.set(req.id, { abort: () => { stopped = true; } });
     const text = typeof req.demoText === 'string' && req.demoText ? req.demoText : T(DEMO.join(''), DEMO_EN.join(''));
@@ -383,29 +433,42 @@ ipcMain.on('chat:send', async (e, req) => {
     return send('chat:done', { demo: true });
   }
   try {
-    const Anthropic = (await import('@anthropic-ai/sdk')).default;
-    const client = new Anthropic({ apiKey: key });
-    const stream = client.messages.stream({
-      model: s.model, max_tokens: 8000, messages: await toApi(req, s),
-      system: req.relSystem ? [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }, { type: 'text', text: req.relSystem }] : req.system,
-      cache_control: { type: 'ephemeral' },
-    });
-    running.set(req.id, stream);
-    stream.on('text', (t) => send('chat:delta', { text: t }));
-    const final = await stream.finalMessage();
-    addUsage(s.model, final.usage || {}, true);
-    send('chat:done', { stop: final.stop_reason });
+    if (a.id === 'anthropic') {
+      const Anthropic = (await import('@anthropic-ai/sdk')).default;
+      const client = new Anthropic({ apiKey: a.key });
+      const stream = client.messages.stream({
+        model: a.model, max_tokens: 8000, messages: await toApi(req, s),
+        system: req.relSystem ? [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }, { type: 'text', text: req.relSystem }] : req.system,
+        cache_control: { type: 'ephemeral' },
+      });
+      running.set(req.id, stream);
+      stream.on('text', (t) => send('chat:delta', { text: t }));
+      const final = await stream.finalMessage();
+      addUsage(a.model, final.usage || {}, true);
+      send('chat:done', { stop: final.stop_reason });
+    } else {
+      const ctrl = new AbortController();
+      running.set(req.id, { abort: () => ctrl.abort() });
+      const messages = await toChatMessages(a.id, req.system, req.relSystem, await toApi(req, s));
+      // Bazı modeller düşünme kısmını <think> etiketleriyle yollar; onu göstermeyiz
+      let inThink = false, pending = '';
+      const onText = (t) => {
+        pending += t;
+        let out = '';
+        for (;;) {
+          if (inThink) { const i = pending.indexOf('</think>'); if (i < 0) { pending = pending.slice(-8); break; } pending = pending.slice(i + 8); inThink = false; }
+          else { const i = pending.indexOf('<think>'); if (i < 0) { const lt = pending.lastIndexOf('<'); const keep = lt >= 0 && '<think>'.startsWith(pending.slice(lt)) ? pending.slice(lt) : ''; out += pending.slice(0, pending.length - keep.length); pending = keep; break; } out += pending.slice(0, i); pending = pending.slice(i + 7); inThink = true; }
+        }
+        if (out) send('chat:delta', { text: out });
+      };
+      const r = await streamChat({ id: a.id, conf: a.conf, key: a.key, model: a.model, messages, onText, signal: ctrl.signal });
+      if (pending && !inThink) send('chat:delta', { text: pending });
+      addUsage(a.model, r.usage, true);
+      send('chat:done', {});
+    }
   } catch (err) {
-    const status = err && err.status;
-    let msg = T('Claude’a ulaşılamadı. İnternet bağlantını kontrol edip tekrar dene.', 'Couldn’t reach Claude. Check your internet connection and try again.');
-    if (err && err.name === 'APIUserAbortError') return send('chat:done', { stopped: true });
-    if (status === 401) msg = T('API anahtarı geçersiz. Ayarlar’dan kontrol et.', 'The API key is invalid. Check it in Settings.');
-    else if (status === 402 || /credit balance/i.test(String(err && err.message))) msg = T('API kredin bitmiş. Console’dan kredi yükleyince devam eder.', 'Your API credit has run out. Add credit in the Console to continue.');
-    else if (status === 429) msg = T('Çok hızlı ya da çok fazla istek gitti. Biraz bekleyip tekrar dene.', 'Too many requests too quickly. Wait a moment and try again.');
-    else if (status === 529 || status === 503) msg = T('Claude şu an yoğun. Biraz sonra tekrar dene.', 'Claude is busy right now. Try again shortly.');
-    else if (status === 413) msg = T('Gönderilen dosyalar çok büyük. Bazı dosyaları kaldırıp ya da bağlam listesinden üst konuşmaları kapatıp tekrar dene.', 'The files sent are too large. Remove some files or turn off parent conversations in the context list and try again.');
-    else if (status === 400) msg = T('İstek reddedildi: ', 'Request rejected: ') + String(err.message || '').slice(0, 240);
-    send('chat:error', { message: msg });
+    if (err && (err.name === 'APIUserAbortError' || err.name === 'AbortError')) return send('chat:done', { stopped: true });
+    send('chat:error', { message: errorText(err, a) });
   } finally { running.delete(req.id); }
 });
 ipcMain.on('chat:stop', (_e, id) => { const r = running.get(id); if (r) r.abort(); });

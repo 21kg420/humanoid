@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('humanoid', {
   saveData: (d) => ipcRenderer.invoke('data:save', d),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (p) => ipcRenderer.invoke('settings:set', p),
+  listModels: () => ipcRenderer.invoke('models:list'),
   chooseFolder: () => ipcRenderer.invoke('folder:choose'),
   openFolder: () => ipcRenderer.invoke('folder:open'),
   makeBackup: () => ipcRenderer.invoke('backup:make'),
