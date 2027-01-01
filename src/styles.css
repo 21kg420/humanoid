@@ -300,3 +300,7 @@ hr { border:0; border-top:1px solid var(--line); margin:4px 0; width:100%; }
 .spend-bar { height:8px; border-radius:4px; background:var(--line); overflow:hidden; }
 .spend-bar span { display:block; height:100%; background:var(--link); border-radius:4px; }
 .danger-box { border-color:#B3261E; }
+.bubble { font-size:calc(14px * var(--bf, 1)); padding:calc(12px * var(--bf, 1)); }
+.bubble span.btitle { word-break:normal; overflow-wrap:normal; hyphens:none; }
+.bgrip { position:absolute; width:16px; height:16px; border-radius:50%; background:var(--w); border:2px solid var(--ink); cursor:nwse-resize; box-shadow:0 1px 4px var(--shadow); z-index:3; }
+.bgrip:hover { transform:scale(1.15); }

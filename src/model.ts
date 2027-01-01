@@ -12,6 +12,7 @@ export const PRICES: Record<string, [number, number, number, number]> = {
 export const money = (v: number) => (v === 0 ? '$0' : v < 0.001 ? '<$0.001' : v < 0.1 ? '$' + v.toFixed(3) : '$' + v.toFixed(2));
 export type Conv = {
   id: string; projectId: string; title: string; color: string; x: number; y: number; createdAt: string; updatedAt: string; messages: Msg[];
+  size?: number; // elle verilen baloncuk çapı (yoksa otomatik)
   brief?: string; briefAt?: number; autoTitle?: boolean; // yapay zekânın yazdığı kısa özet, o sıradaki mesaj sayısı, ad otomatik mi
   parentId?: string | null;    // hangi konuşmadan dallandı
   branchMsgId?: string | null; // üst konuşmanın hangi mesajından dallandı
@@ -24,7 +25,7 @@ export type Project = { id: string; name: string };
 export type Data = {
   version: 1; projects: Project[]; activeProjectId: string; convs: Conv[]; windows: Win[];
   viewports: Record<string, { x: number; y: number; zoom: number }>;
-  mapCollapsed?: Record<string, string[]>; mapOpen?: boolean; mapWidth?: number; mapBox?: { x: number; y: number; w: number; h: number }; awareness?: boolean; suggestions?: boolean; autoUpdate?: boolean; mapOffsets?: Record<string, Record<string, { dx: number; dy: number }>>; theme?: 'light' | 'dark' | 'system'; sampleAdded?: boolean; tutorialDone?: boolean; seenVersion?: string; awarenessAll?: boolean; mapOrder?: Record<string, Record<string, number>>; mapHideMerges?: boolean;
+  mapCollapsed?: Record<string, string[]>; mapOpen?: boolean; mapWidth?: number; mapBox?: { x: number; y: number; w: number; h: number }; awareness?: boolean; suggestions?: boolean; autoUpdate?: boolean; mapOffsets?: Record<string, Record<string, { dx: number; dy: number }>>; theme?: 'light' | 'dark' | 'system'; sampleAdded?: boolean; tutorialDone?: boolean; seenVersion?: string; awarenessAll?: boolean; bubbleScale?: number; mapOrder?: Record<string, Record<string, number>>; mapHideMerges?: boolean;
 };
 
 export const COLORS = ['#2B66A3', '#A94E2A', '#27705A', '#80600F', '#6A4C93', '#17211F'];
@@ -451,7 +452,37 @@ export function naiveSegments(msgs: Msg[]): Segment[] {
 }
 
 // ---------- Otomatik düzen ----------
-export const bubbleSize = (title: string) => Math.min(150, 96 + Math.round(title.length * 1.3));
+// Baloncuk boyutu: yazı kelime bölünmeden sığacak en küçük daire (en fazla 4 satır). Ölçek: Ayarlar’daki genel boyut.
+let measureCtx: CanvasRenderingContext2D | null = null;
+const FONT_B = '600 14px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
+const tw = (s: string) => { if (typeof document === 'undefined') return s.length * 7.6; measureCtx ||= document.createElement('canvas').getContext('2d'); if (!measureCtx) return s.length * 7.6; measureCtx.font = FONT_B; return measureCtx.measureText(s).width; };
+const autoCache = new Map<string, number>();
+export function autoBubble(title: string): number {
+  const t = title.trim() || ' ';
+  if (autoCache.has(t)) return autoCache.get(t)!;
+  const words = t.split(/\s+/); const space = tw(' ');
+  const wsz = words.map(tw);
+  let best = 260;
+  outer: for (let D = 96; D <= 260; D += 4) {
+    const inner = D - 24;
+    for (let n = 1; n <= 4; n++) {
+      const H = n * 17.5 + 4; if (H >= inner) break;
+      const W = Math.sqrt(inner * inner - H * H) * 0.97;
+      if (wsz.some((w) => w > W)) continue;
+      let lines = 1, cur = 0;
+      for (const w of wsz) { if (cur && cur + space + w > W) { lines++; cur = w; } else cur = cur ? cur + space + w : w; }
+      if (lines <= n) { best = D; break outer; }
+    }
+  }
+  autoCache.set(t, best); return best;
+}
+// Gerçek boyut ve yazı ölçeği: elle verilen boyut otomatikten küçükse yazı da küçülür
+export function bubbleDims(c: { title: string; size?: number }, scale = 1) {
+  const auto = autoBubble(c.title) * scale;
+  const size = Math.round(c.size ? c.size * scale : auto);
+  return { size, font: Math.max(0.55, Math.min(1.3, size / auto)) * scale };
+}
+export const bubbleSize = (title: string, c?: { size?: number }, scale = 1) => bubbleDims({ title, size: c?.size }, scale).size;
 // Düzen için her konuşmanın "üstü": gerçek üst konuşma, yoksa birleşik konuşmanın ilk kaynağı
 function layoutParents(convs: Conv[]) {
   const ids = new Set(convs.map((c) => c.id));
@@ -463,7 +494,11 @@ function layoutParents(convs: Conv[]) {
 }
 // Kanvas düzeni: katmanlı ve dairesel. Bir konuşmanın katmanı = üstlerinin (üst konuşma + birleştirme kaynakları) en büyük katmanı + 1.
 // Böylece birleşik konuşma, kaynaklarının bir halka dışına, onların açılarının ortasına gelir; çizgiler merkezden geçmez.
-export function arrangeCanvas(convs: Conv[]): Record<string, { x: number; y: number }> {
+export let arrangeScale = 1;
+export function arrangeCanvas(convs: Conv[], scale = 1): Record<string, { x: number; y: number }> {
+  arrangeScale = scale;
+  // Halkalarda baloncuk başına ayrılan yer: en büyük baloncuk + boşluk
+  const slot = Math.max(190, ...convs.map((c) => bubbleSize(c.title, c, scale) + 50));
   const byId = new Map(convs.map((c) => [c.id, c]));
   const preds = new Map<string, string[]>();
   for (const c of convs) preds.set(c.id, [...new Set([...(c.parentId && byId.has(c.parentId) ? [c.parentId] : []), ...(c.mergedFrom || []).filter((m) => byId.has(m) && m !== c.id)])]);
@@ -514,7 +549,7 @@ export function arrangeCanvas(convs: Conv[]): Record<string, { x: number; y: num
     }
     // Halkalara yerleştir
     const R: number[] = [0];
-    for (let r = 1; r < layers.length; r++) R[r] = Math.max(R[r - 1] + 260, (layers[r].length * 190) / (2 * Math.PI), r === 1 ? 300 : 0);
+    for (let r = 1; r < layers.length; r++) R[r] = Math.max(R[r - 1] + slot + 70, (layers[r].length * slot) / (2 * Math.PI), r === 1 ? slot + 110 : 0);
     const ang = new Map<string, number>(); const pos = new Map<string, { x: number; y: number }>();
     layers.forEach((l, r) => {
       if (r === 0 && !shiftR) { l.forEach((id) => { ang.set(id, 0); pos.set(id, { x: 0, y: 0 }); }); return; }
@@ -527,7 +562,7 @@ export function arrangeCanvas(convs: Conv[]): Record<string, { x: number; y: num
         const sx = ps.reduce((t, p) => t + Math.cos(ang.get(p)!), 0), sy = ps.reduce((t, p) => t + Math.sin(ang.get(p)!), 0);
         return { id, a: Math.atan2(sy, sx) };
       }).sort((x, y) => x.a - y.a);
-      const minGap = Math.min((2 * Math.PI) / Math.max(1, n), 190 / R[r]);
+      const minGap = Math.min((2 * Math.PI) / Math.max(1, n), slot / R[r]);
       for (let pass = 0; pass < 3; pass++) for (let i = 1; i < wanted.length; i++) if (wanted[i].a - wanted[i - 1].a < minGap) wanted[i].a = wanted[i - 1].a + minGap;
       wanted.forEach((w) => { ang.set(w.id, w.a); pos.set(w.id, { x: Math.cos(w.a) * R[r], y: Math.sin(w.a) * R[r] }); });
     });
@@ -541,7 +576,7 @@ export function arrangeCanvas(convs: Conv[]): Record<string, { x: number; y: num
     const w = t.maxX - t.minX, h = t.maxY - t.minY;
     if (x > 0 && x + w > maxRow) { x = 0; y += rowH + 160; rowH = 0; }
     const ox = x - t.minX, oy = y - t.minY;
-    t.pos.forEach((p, id) => { const s = bubbleSize(byId.get(id)!.title); out[id] = { x: Math.round(ox + p.x - s / 2), y: Math.round(oy + p.y - s / 2) }; });
+    t.pos.forEach((p, id) => { const s = bubbleSize(byId.get(id)!.title, byId.get(id)!, arrangeScale); out[id] = { x: Math.round(ox + p.x - s / 2), y: Math.round(oy + p.y - s / 2) }; });
     x += w + 160; rowH = Math.max(rowH, h);
   }
   return out;

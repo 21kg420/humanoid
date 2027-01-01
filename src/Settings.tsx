@@ -15,7 +15,7 @@ const PROVIDERS: { id: ProviderId; name: () => string; key: boolean; url: boolea
   { id: 'ollama', name: () => L('Ollama (bilgisayarında, ücretsiz)', 'Ollama (on your computer, free)'), key: false, url: true, keyUrl: 'https://ollama.com/download', placeholder: '', hint: () => L('Ollama’yı kur, bir model indir (örneğin “ollama pull llama3”) ve uygulamayı açık tut. Anahtar gerekmez.', 'Install Ollama, download a model (for example “ollama pull llama3”) and keep the app running. No key needed.') },
   { id: 'custom', name: () => L('Diğer (OpenAI uyumlu)', 'Other (OpenAI-compatible)'), key: true, url: true, keyUrl: '', placeholder: '', hint: () => L('OpenRouter, DeepSeek, Grok, Mistral gibi OpenAI uyumlu her servis. Adres örneği: https://openrouter.ai/api/v1', 'Any OpenAI-compatible service such as OpenRouter, DeepSeek, Grok or Mistral. Address example: https://openrouter.ai/api/v1') },
 ];
-export default function Settings({ onClose, onChange, awareness, onAwareness, theme, onTheme, suggestions, onSuggestions, onExportProject, onImport, projectName, updates, autoUpdate, onAutoUpdate, awarenessAll, onAwarenessAll }: { awarenessAll: boolean; onAwarenessAll: (v: boolean) => void; onImport: () => void; onClose: () => void; onChange: (s: S) => void; awareness: boolean; onAwareness: (v: boolean) => void; theme: 'light' | 'dark' | 'system'; onTheme: (t: 'light' | 'dark' | 'system') => void; suggestions: boolean; onSuggestions: (v: boolean) => void; onExportProject: () => void; projectName: string; updates: ReturnType<typeof useUpdates>; autoUpdate: boolean; onAutoUpdate: (v: boolean) => void }) {
+export default function Settings({ onClose, onChange, awareness, onAwareness, theme, onTheme, suggestions, onSuggestions, onExportProject, onImport, projectName, updates, autoUpdate, onAutoUpdate, awarenessAll, onAwarenessAll, bubbleScale, onBubbleScale, onResetSizes }: { bubbleScale: number; onBubbleScale: (v: number) => void; onResetSizes: () => void; awarenessAll: boolean; onAwarenessAll: (v: boolean) => void; onImport: () => void; onClose: () => void; onChange: (s: S) => void; awareness: boolean; onAwareness: (v: boolean) => void; theme: 'light' | 'dark' | 'system'; onTheme: (t: 'light' | 'dark' | 'system') => void; suggestions: boolean; onSuggestions: (v: boolean) => void; onExportProject: () => void; projectName: string; updates: ReturnType<typeof useUpdates>; autoUpdate: boolean; onAutoUpdate: (v: boolean) => void }) {
   const [s, setS] = useState<S | null>(null);
   const [key, setKey] = useState('');
   const [note, setNote] = useState('');
@@ -119,6 +119,11 @@ export default function Settings({ onClose, onChange, awareness, onAwareness, th
           <select value={s.lang || 'en'} onChange={async (e) => apply(await api.setSettings({ lang: e.target.value as 'en' | 'tr' }))}>
             <option value="en">English</option><option value="tr">Türkçe</option>
           </select></label>
+        <label className="field" htmlFor="bscale"><span>{L('Baloncuk boyutu', 'Bubble size')} <span className="muted">{Math.round(bubbleScale * 100)}%</span></span>
+          <div className="row" style={{ alignItems: 'center' }}><input id="bscale" type="range" min="0.6" max="1.8" step="0.05" value={bubbleScale} onChange={(e) => onBubbleScale(+e.target.value)} style={{ flex: 1, minHeight: 0 }} />
+            <button onClick={() => onBubbleScale(1)}>{L('Varsayılan', 'Default')}</button>
+            <button onClick={onResetSizes} title={L('Elle boyutlandırılan baloncukları otomatik boyuta döndürür', 'Puts bubbles you resized by hand back to automatic size')}>{L('Elle verilenleri sıfırla', 'Reset hand-set sizes')}</button></div>
+          <span className="muted">{L('Baloncuklar yazılarına göre kendiliğinden büyür, kelimeler bölünmez. Bir baloncuğu seçince kenarındaki tutamaçla tek tek de boyutlandırabilirsin.', 'Bubbles grow to fit their names so words don’t break. Select a bubble to resize it individually with the handle on its edge.')}</span></label>
         <label className="field"><span>{L('Tema', 'Theme')}</span>
           <select value={theme} onChange={(e) => onTheme(e.target.value as any)}>
             <option value="system">{L('Windows’a uy', 'Match Windows')}</option><option value="light">{L('Aydınlık', 'Light')}</option><option value="dark">{L('Karanlık', 'Dark')}</option>
@@ -130,7 +135,7 @@ export default function Settings({ onClose, onChange, awareness, onAwareness, th
         <div className="row">
           <button onClick={async () => apply(await api.chooseFolder(), L('Klasör güncellendi.', 'Folder updated.'))}>{L('Klasörü değiştir', 'Change folder')}</button>
           <button onClick={() => api.openFolder()}>{L('Klasörü aç', 'Open folder')}</button>
-          <button onClick={onImport}>{L('Claude’dan içe aktar', 'Import from Claude')}</button>
+          <button onClick={onImport}>{L('Claude ya da ChatGPT’den içe aktar', 'Import from Claude or ChatGPT')}</button>
           <button onClick={onExportProject} title={L(`“${projectName}” projesinin bütün konuşmalarını tek bir Markdown dosyasına kaydeder`, `Saves every conversation in “${projectName}” to one Markdown file`)}>{L('Projeyi dışa aktar', 'Export project')}</button>
           <button onClick={async () => { const p = await api.makeBackup(); setNote(p ? L('Yedek alındı: Yedekler klasörüne bakabilirsin.', 'Backup saved in the Yedekler (Backups) folder.') : L('Henüz yedeklenecek bir şey yok.', 'Nothing to back up yet.')); }}>{L('Yedek al', 'Back up')}</button>
         </div>

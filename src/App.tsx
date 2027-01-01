@@ -6,7 +6,7 @@ import Settings from './Settings';
 import { Ask, Confirm } from './Modal';
 import { ImportConv } from './api';
 import { api, Att, Settings as S } from './api';
-import { PRICES, money, arrangeCanvas, arrangeMapOrder, Segment, cleanSegments, naiveSegments, Msg, labelFor, treeDistance, toColor, freeSpot, extractBranches, BranchSpec, buildContext, COLORS, paint, exportConversation, exportProject, summaryOf, naiveSuggest, contextChain, Conv, Data, defaultTitle, isDefaultTitle, descendants, freshData, groupRelated, now, relatedCandidates, RelPart, sampleProject, toApiMessages, uid, Win } from './model';
+import { bubbleDims, PRICES, money, arrangeCanvas, arrangeMapOrder, Segment, cleanSegments, naiveSegments, Msg, labelFor, treeDistance, toColor, freeSpot, extractBranches, BranchSpec, buildContext, COLORS, paint, exportConversation, exportProject, summaryOf, naiveSuggest, contextChain, Conv, Data, defaultTitle, isDefaultTitle, descendants, freshData, groupRelated, now, relatedCandidates, RelPart, sampleProject, toApiMessages, uid, Win } from './model';
 import MergeDialog from './MergeDialog';
 import ThoughtPool, { Warp } from './ThoughtPool';
 import { useUpdates, UpdateBar } from './Update';
@@ -17,15 +17,29 @@ import SplitDialog from './SplitDialog';
 import MergePicker from './MergePicker';
 import { SpendPanel, WalletChip, useReport } from './Spend';
 
-type BubbleData = { title: string; color: string; count: number; open: boolean; sel: boolean; multi: boolean; merged: boolean; summary: string };
+type BubbleData = { title: string; color: string; count: number; open: boolean; sel: boolean; multi: boolean; merged: boolean; summary: string; size: number; font: number; onResize: (px: number) => void };
 const hid = { opacity: 0, pointerEvents: 'none' as const, left: '50%', top: '50%', width: 1, height: 1, minWidth: 0, minHeight: 0, border: 0 };
 function Bubble({ data }: NodeProps<Node<BubbleData>>) {
-  const size = Math.min(150, 96 + Math.round(data.title.length * 1.3));
+  const [live, setLive] = useState<number | null>(null);
+  const size = live ?? data.size;
+  const font = live ? data.font * (live / data.size) : data.font;
+  // Seçili baloncuğun sağ alt kenarındaki tutamaçla boyutlandırma (çift tık: otomatik boyuta dön)
+  const grip = (e: React.PointerEvent) => {
+    e.stopPropagation(); e.preventDefault();
+    const el = (e.currentTarget as HTMLElement).parentElement!; const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2, zoom = r.width / data.size;
+    let last = data.size;
+    const mv = (ev: PointerEvent) => { last = Math.round(Math.max(70, Math.min(360, (2 * Math.hypot(ev.clientX - cx, ev.clientY - cy)) / zoom))); setLive(last); };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); setLive(null); if (last !== data.size) data.onResize(last); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  };
   return (
-    <div className={'bubble' + (data.sel ? ' sel' : '') + (data.open ? ' open' : '') + (data.multi ? ' multi' : '') + (data.merged ? ' merged' : '')} style={{ width: size, height: size, background: data.color, ['--c' as any]: data.color }} title={data.title}>
+    <div className={'bubble' + (data.sel ? ' sel' : '') + (data.open ? ' open' : '') + (data.multi ? ' multi' : '') + (data.merged ? ' merged' : '')} style={{ width: size, height: size, background: data.color, ['--c' as any]: data.color, ['--bf' as any]: font }} title={data.title}>
       <span className="btitle">{data.title}</span>
       {data.summary && <div className="sum" aria-hidden="true"><b>{data.title}</b><br />{data.summary}<div className="muted small">{data.count} {L('mesaj', 'messages')}</div></div>}
       {data.count > 0 && <em aria-label={data.count + L(' mesaj', ' messages')} title={L(`Bu konuşmada ${data.count} mesaj var`, `${data.count} messages in this conversation`)}>{data.count}</em>}
+      {data.sel && <span className="bgrip nodrag nopan" role="slider" aria-label={L('Baloncuk boyutu', 'Bubble size')} aria-valuenow={Math.round(size)} title={L('Sürükle: boyutu değiştir · Çift tık: otomatik boyut', 'Drag to resize · Double-click for automatic size')}
+        style={{ left: size / 2 + size * 0.3536 - 8, top: size / 2 + size * 0.3536 - 8 }} onPointerDown={grip} onDoubleClick={(e) => { e.stopPropagation(); data.onResize(0); }} />}
       <Handle type="target" position={Position.Top} isConnectable={false} style={hid} />
       <Handle type="source" position={Position.Bottom} isConnectable={false} style={hid} />
     </div>
@@ -95,7 +109,7 @@ function Workspace() {
     const d = dataRef.current; if (!d) return;
     const list = d.convs.filter((c) => c.projectId === d.activeProjectId); if (!list.length) return;
     const prev = Object.fromEntries(list.map((c) => [c.id, { x: c.x, y: c.y }]));
-    moveAll(arrangeCanvas(list));
+    moveAll(arrangeCanvas(list, d.bubbleScale || 1));
     setUndoArrange(prev);
     setTimeout(() => setUndoArrange((u) => (u === prev ? null : u)), 10000);
   };
@@ -169,14 +183,24 @@ function Workspace() {
   const convs = useMemo(() => (data ? data.convs.filter((c) => c.projectId === pid) : []), [data, pid]);
   const wins = useMemo(() => (data ? data.windows.filter((w) => convs.some((c) => c.id === w.convId)) : []), [data, convs]);
 
+  const scale = data?.bubbleScale || 1;
+  // Baloncuk boyutunu değiştir: merkez yerinde kalır. 0 = otomatik boyuta dön.
+  const resizeBubble = (id: string, px: number) => update((d) => ({ ...d, convs: d.convs.map((c) => {
+    if (c.id !== id) return c;
+    const sc = d.bubbleScale || 1;
+    const old = bubbleDims(c, sc).size;
+    const next = px ? { ...c, size: Math.round(px / sc) } : { ...c, size: undefined };
+    const nw = bubbleDims(next, sc).size;
+    return { ...next, x: Math.round(c.x + (old - nw) / 2), y: Math.round(c.y + (old - nw) / 2) };
+  }) }));
   // ---- kanvas düğümleri (konum ve ölçüyü koru) ----
   useEffect(() => {
     setRfNodes((old) => convs.map((c) => {
       const prev = old.find((n) => n.id === c.id);
-      const d: BubbleData = { title: c.title, color: c.color, count: c.messages.length, open: wins.some((w) => w.convId === c.id && !w.minimized), sel: c.id === selectedId, multi: multi.includes(c.id), merged: !!c.mergedFrom?.length, summary: summaryOf(c) };
+      const d: BubbleData = { title: c.title, color: c.color, count: c.messages.length, open: wins.some((w) => w.convId === c.id && !w.minimized), sel: c.id === selectedId, multi: multi.includes(c.id), merged: !!c.mergedFrom?.length, summary: summaryOf(c), ...bubbleDims(c, scale), onResize: (px: number) => resizeBubble(c.id, px) };
       return prev ? { ...prev, data: d, position: prev.dragging ? prev.position : { x: c.x, y: c.y } } : { id: c.id, type: 'bubble', position: { x: c.x, y: c.y }, data: d };
     }));
-  }, [convs, wins, selectedId, multi, setRfNodes]);
+  }, [convs, wins, selectedId, multi, setRfNodes, scale]);
   const edges = useMemo<Edge<{ color: string; dashed?: boolean }>[]>(() => {
     const out: Edge<{ color: string; dashed?: boolean }>[] = [];
     for (const c of convs) {
@@ -334,7 +358,7 @@ function Workspace() {
     const d = dataRef.current;
     if (!list.length || !d) return;
     let projectId = d.activeProjectId; let newProject: { id: string; name: string } | null = null;
-    if (toNew) { newProject = { id: uid(), name: L('Claude’dan', 'From Claude') }; projectId = newProject.id; }
+    if (toNew) { newProject = { id: uid(), name: L('İçe aktarılanlar', 'Imported') }; projectId = newProject.id; }
     const existing = d.convs.filter((c) => c.projectId === projectId);
     const baseY = existing.length ? Math.max(...existing.map((c) => c.y)) + 320 : 120;
     const baseX = existing.length ? Math.min(...existing.map((c) => c.x)) : 120;
@@ -554,7 +578,7 @@ function Workspace() {
         <select id="proj" className="proj" value={pid} onChange={(e) => { if (e.target.value === '__new') setDialog({ kind: 'newProject' }); else if (e.target.value === '__import') setImporting(true); else if (e.target.value === '__brief') briefAll(); else switchProject(e.target.value); }}>
           {data.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           <option value="__new">{L('＋ Yeni proje…', '＋ New project…')}</option>
-          <option value="__import">{L('⤓ Claude’dan içe aktar…', '⤓ Import from Claude…')}</option>
+          <option value="__import">{L('⤓ Claude / ChatGPT’den içe aktar…', '⤓ Import from Claude / ChatGPT…')}</option>
           <option value="__brief">{L('✎ Uzun adları kısalt ve özet çıkar', '✎ Shorten long names and add summaries')}</option>
         </select>
         <button onClick={() => setDialog({ kind: 'renameProject' })}>{L('Yeniden adlandır', 'Rename')}</button>
@@ -638,7 +662,7 @@ function Workspace() {
       {splitting && (() => { const sc = data.convs.find((k) => k.id === splitting); return sc ? <SplitDialog title={sc.title} plan={() => planSplit(sc)} onClose={() => setSplitting(null)} onApply={(m, s) => applySplit(sc.id, m, s)} /> : null; })()}
       {showSpend && settings && <SpendPanel s={settings} rep={report.rep} convs={data.convs} projects={data.projects} onChange={setSettings} onReload={report.reload} onOpenConv={(id) => { const c = data.convs.find((k) => k.id === id); if (c && c.projectId !== pid) switchProject(c.projectId); setTimeout(() => openWin(id), c && c.projectId !== pid ? 600 : 0); }} onClose={() => setShowSpend(false)} />}
       {importing && <ImportDialog projectName={project.name} onClose={() => setImporting(false)} onImport={(l, n, sp) => doImport(l, n, sp)} />}
-      {showSettings && <Settings onImport={() => { setShowSettings(false); setImporting(true); }} onClose={() => setShowSettings(false)} onChange={setSettings} awarenessAll={data.awarenessAll !== false} onAwarenessAll={(v) => update((d) => ({ ...d, awarenessAll: v }))} awareness={data.awareness !== false} onAwareness={(v) => update((d) => ({ ...d, awareness: v }))}
+      {showSettings && <Settings onImport={() => { setShowSettings(false); setImporting(true); }} onClose={() => setShowSettings(false)} onChange={setSettings} bubbleScale={data.bubbleScale || 1} onBubbleScale={(v) => update((d) => ({ ...d, bubbleScale: v }))} onResetSizes={() => update((d) => ({ ...d, convs: d.convs.map((c) => (c.projectId === d.activeProjectId && c.size ? { ...c, size: undefined } : c)) }))} awarenessAll={data.awarenessAll !== false} onAwarenessAll={(v) => update((d) => ({ ...d, awarenessAll: v }))} awareness={data.awareness !== false} onAwareness={(v) => update((d) => ({ ...d, awareness: v }))}
         theme={themePref} onTheme={(t) => update((d) => ({ ...d, theme: t }))}
         suggestions={data.suggestions !== false} onSuggestions={(v) => update((d) => ({ ...d, suggestions: v }))}
         onExportProject={() => api.exportSave(project.name, exportProject(project.name, convs))} projectName={project.name}

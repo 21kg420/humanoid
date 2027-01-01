@@ -4,6 +4,15 @@ Everything that changed in Humanoid, newest first.
 
 Versions before 0.7.0 were built and tested privately before this repository existed, so only their descriptions are listed here; their installers are not published. The screenshots under each version were taken while that version was being tested. From 0.7.0 on, every version has its own installer on the [Releases](../../releases) page.
 
+## v0.16.0
+
+- **Bubbles fit their names.** Each bubble is sized so that its whole name fits on a few lines without cutting words in half.
+- **Resize a bubble yourself.** Select a bubble and drag the handle on its edge to make it bigger or smaller; its centre stays in place. Double-click the handle to go back to the automatic size.
+- **Size for all bubbles.** Settings → Appearance → Bubble size scales every bubble at once. Auto arrange takes the sizes into account.
+- **Import from ChatGPT.** The import window now also reads ChatGPT's data export (Settings → Data controls → Export data on ChatGPT). As with claude.ai, the last used version of each conversation is taken, and images are marked as [image].
+
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.16-bubble-fit.png" alt="Bubbles that fit their names" title="Bubbles that fit their names" width="420">
+
 ## v0.15.0
 
 - **Spending.** A wallet at the top shows the credit you have left (or this month's spend until you enter your credit). Click it for today, this month, the average per message and the conversations that cost the most.

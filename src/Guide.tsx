@@ -28,6 +28,10 @@ export const FULL_TOUR = STEPS.map((s) => s.id);
 // Sürüm notları: en yenisi en üstte. "show" varsa “Göster” o adımları oynatır.
 export type News = { version: string; items: { title: () => string; body: () => string; show?: string[] }[] };
 export const NEWS: News[] = [
+  { version: '0.16.0', items: [
+    { title: () => L('Baloncuk boyutu', 'Bubble size'), body: () => L('Baloncuklar artık adlarına göre büyüyüp küçülüyor, kelimeler yarıda kesilmiyor. Seçili baloncuğun kenarındaki tutamaçla boyutunu değiştir, çift tıkla otomatiğe dön. Ayarlar → Görünüm’de hepsi için boyut ayarı var.', 'Bubbles now grow or shrink to fit their names, so words are no longer cut off. Drag the handle on a selected bubble to resize it, double-click it to go back to automatic. Settings → Appearance has a size setting for all bubbles.'), show: ['canvas'] },
+    { title: () => L('ChatGPT’den içe aktarma', 'Import from ChatGPT'), body: () => L('ChatGPT’nin dışa aktarma dosyası da artık içe aktarılabiliyor.', 'ChatGPT data exports can now be imported too.'), show: ['projects'] },
+  ] },
   { version: '0.15.0', items: [
     { title: () => L('Harcamalar', 'Spending'), body: () => L('Üstteki cüzdan kalan krediyi gösterir; tıklayınca bugün, bu ay, mesaj başına ortalama ve en çok harcayan konuşmalar. Her cevabın altında ne kadar tuttuğu, mesaj kutusunun altında göndermeden önce tahmini yazar. İstersen Admin anahtarıyla Console’daki kesin rakamları getirir.', 'The wallet at the top shows the credit left; click it for today, this month, average per message and the costliest conversations. Each reply shows what it cost, and the message box shows an estimate before you send. With an Admin key it shows the exact Console numbers.'), show: ['chat'] },
     { title: () => L('Yapay zekâ silebiliyor (onayla)', 'The AI can delete (with your OK)'), body: () => L('“Şu dalı sil” dersen önce bir onay kutusu çıkar; Sil’e basmadan hiçbir şey silinmez.', 'Say “delete that branch” and a confirmation box appears first; nothing is deleted until you press Delete.') },

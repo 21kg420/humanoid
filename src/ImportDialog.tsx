@@ -31,13 +31,13 @@ export default function ImportDialog({ projectName, onClose, onImport }: { proje
   const go = async () => { setBusy(true); const convs = await api.importGet([...sel]); setBusy(false); onImport(convs, dest === 'new', autoSplit); onClose(); };
 
   return (
-    <Modal title={L('Claude’dan içe aktar', 'Import from Claude')} onClose={onClose} width={680}>
+    <Modal title={L('Claude ya da ChatGPT’den içe aktar', 'Import from Claude or ChatGPT')} onClose={onClose} width={680}>
       <div className="stack">
         {!items ? (
           <>
-            <p style={{ margin: 0 }}>{L('claude.ai’deki konuşmalarını baloncuk olarak buraya getirebilirsin. Mesajlar soru cevap halinde gelir; oradan dal açıp devam edersin.', 'Bring your claude.ai conversations here as bubbles. Messages come over one by one, so you can branch off and continue.')}</p>
+            <p style={{ margin: 0 }}>{L('claude.ai ya da ChatGPT konuşmalarını baloncuk olarak buraya getirebilirsin. Mesajlar soru cevap halinde gelir; oradan dal açıp devam edersin.', 'Bring your claude.ai or ChatGPT conversations here as bubbles. Messages come over one by one, so you can branch off and continue.')}</p>
             <ol className="steps">
-              <li>{L('claude.ai’de Ayarlar → Gizlilik bölümünden verilerini dışa aktar.', 'On claude.ai, export your data from Settings → Privacy.')}</li>
+              <li>{L('claude.ai’de Ayarlar → Gizlilik, ChatGPT’de Ayarlar → Veri kontrolleri bölümünden verilerini dışa aktar.', 'Export your data: on claude.ai from Settings → Privacy, on ChatGPT from Settings → Data controls.')}</li>
               <li>{L('E-postana gelen bağlantıdan .zip dosyasını indir.', 'Download the .zip file from the link you get by email.')}</li>
               <li>{L('Aşağıdaki düğmeyle o dosyayı seç.', 'Choose that file with the button below.')}</li>
             </ol>
@@ -64,7 +64,7 @@ export default function ImportDialog({ projectName, onClose, onImport }: { proje
             <label className="field"><span>{L('Nereye?', 'Where to?')}</span>
               <select value={dest} onChange={(e) => setDest(e.target.value as any)}>
                 <option value="this">{L(`Bu proje (“${projectName}”)`, `This project (“${projectName}”)`)}</option>
-                <option value="new">{L('Yeni proje: “Claude’dan”', 'New project: “From Claude”')}</option>
+                <option value="new">{L('Yeni proje: “İçe aktarılanlar”', 'New project: “Imported”')}</option>
               </select></label>
             <label className="check"><input type="checkbox" checked={autoSplit} onChange={(e) => setAutoSplit(e.target.checked)} />
               <span><b>{L('Uzun konuşmaları otomatik olarak dallara ayır', 'Split long conversations into branches automatically')}</b><br /><span className="muted">{L('Yapay zekâ konuları bulur, her konu bir dal olur. Sonra adları ve dalları istediğin gibi düzenleyebilirsin. Asıl konuşma da olduğu gibi kalır.', 'The AI finds the topics and each becomes a branch. You can rename and rearrange them afterwards. The original conversation is kept as well.')}</span></span></label>
