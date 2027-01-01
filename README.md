@@ -32,7 +32,7 @@ Conversations and files are stored only on your computer, in the `Documents\Huma
 
 ## Version history
 
-See [CHANGELOG.md](CHANGELOG.md) for what changed in every version.
+See [CHANGELOG.md](CHANGELOG.md) for what changed in every version, from the first working build to today, with screenshots of each stage.
 
 ## Building from source
 

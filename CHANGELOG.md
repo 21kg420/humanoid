@@ -2,7 +2,7 @@
 
 Everything that changed in Humanoid, newest first.
 
-Versions before 0.7.0 were built and tested privately before this repository existed, so only their descriptions are listed here; their installers are not published. From 0.7.0 on, every version has its own installer on the [Releases](../../releases) page.
+Versions before 0.7.0 were built and tested privately before this repository existed, so only their descriptions are listed here; their installers are not published. The screenshots under each version were taken while that version was being tested. From 0.7.0 on, every version has its own installer on the [Releases](../../releases) page.
 
 ## v0.7.0
 
@@ -13,6 +13,8 @@ Versions before 0.7.0 were built and tested privately before this repository exi
 - The installer is now called `Humanoid-Setup-x.y.z.exe`, and the uninstaller `Uninstall.exe`.
 - Better branch suggestions in demo mode (common English words are ignored).
 - English README, and installers are now built and published automatically by GitHub.
+
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.7-english.png" alt="English interface" title="English interface" width="420"> <img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.7-turkish.png" alt="Switched to Turkish in Settings" title="Switched to Turkish in Settings" width="420">
 
 ## v0.6.1
 
@@ -29,11 +31,15 @@ Versions before 0.7.0 were built and tested privately before this repository exi
 - Drag a branch onto another conversation in the mind map to move it there.
 - PowerPoint (slides and speaker notes) and Excel files can be attached.
 
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.6-canvas-pin.png" alt="Chat window pinned to the canvas" title="Chat window pinned to the canvas" width="420"> <img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.6-semantic-zoom.png" alt="Semantic zoom" title="Semantic zoom" width="420">
+
 ## v0.5.0
 
 - "Thought pool" background: other projects float behind the canvas as faint 3D silhouettes over a layered dotted floor.
 - Light-speed (hyperspace) transition when switching projects.
 - Lower CPU use: the background slows down when nothing is happening or the window isn't focused.
+
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.5-hyperspace.png" alt="Hyperspace transition between projects" title="Hyperspace transition between projects" width="420"> <img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.5-thought-pool-dark.png" alt="Thought pool in dark mode" title="Thought pool in dark mode" width="420">
 
 ## v0.4.0
 
@@ -42,12 +48,16 @@ Versions before 0.7.0 were built and tested privately before this repository exi
 - Files shared in a parent conversation are also sent to its branches.
 - Mind map boxes can be dragged; moving a box moves its whole subtree. "Reset layout" puts them back.
 
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.4-attachments.png" alt="Attaching PDF, image, Word and text files" title="Attaching PDF, image, Word and text files" width="420"> <img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.4-drag-map.png" alt="Mind map with Reset layout for dragged boxes" title="Mind map with Reset layout for dragged boxes" width="420">
+
 ## v0.3.0
 
 - Branches notice each other: related parts of other branches are found and added to the reply (for example, a question about Hel asked inside the Norse branch).
 - Merge two or more conversations into a new one that sees all of them.
 - Merged conversations appear in the mind map with dashed links.
 - Light and dark mode.
+
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.3-branch-awareness.png" alt="Related parts found in other branches" title="Related parts found in other branches" width="420"> <img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.3-dark.png" alt="Dark mode, with a merged conversation (dashed link) in the map" title="Dark mode, with a merged conversation (dashed link) in the map" width="420">
 
 ## v0.2.0
 
@@ -56,9 +66,13 @@ Versions before 0.7.0 were built and tested privately before this repository exi
 - "What does this conversation know?" panel to turn parent conversations on or off.
 - Demo mode without an API key, and an example project to try branching and the mind map.
 
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.2-example.png" alt="Example project and mind map" title="Example project and mind map" width="420"> <img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.2-branch.png" alt="Branching from a message" title="Branching from a message" width="420"> <img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.2-mindmap-zoom.png" alt="Mind map pan and zoom" title="Mind map pan and zoom" width="420">
+
 ## v0.1.0
 
 - First working version for Windows.
 - Infinite canvas with draggable conversation bubbles and several chat windows open at once.
 - Chat with Claude using your own API key (stored with Windows encryption).
 - Conversations saved on your computer in `Documents\Humanoid`, with readable Markdown copies and backups.
+
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.1-chat.png" alt="First chat window" title="First chat window" width="420"> <img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.1-settings.png" alt="Settings with the API key" title="Settings with the API key" width="420">
