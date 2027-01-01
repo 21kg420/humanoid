@@ -92,6 +92,26 @@ export default function Settings({ onClose, onChange, awareness, onAwareness, th
           <span><b>{L('Dal önerileri', 'Branch suggestions')}</b><br /><span className="muted">{L('Konuşma yeni bir konuya kayınca “Bunu ayrı dal yapalım mı?” diye sorar. Bu da küçük işler modeliyle yapılır; cevap başına çok küçük bir ek ücret.', 'When a conversation drifts to a new topic, it offers to make it a separate branch. Also done with the model for small tasks; a tiny extra cost per reply.')}</span></span></label>
         <div className="usage">{L('Bu ay:', 'This month:')} {s.monthMessages} {L('mesaj', 'messages')}, {(s.monthTokens || 0).toLocaleString(getLang() === 'tr' ? 'tr-TR' : 'en-US')} token{s.monthDollars > 0 && <>, {L('Claude için yaklaşık', 'about')} <b>${s.monthDollars.toFixed(2)}</b>{L('', ' for Claude')}</>} <span className="muted">{L('(tahmin; kesin tutar sağlayıcının sitesinde)', '(estimate; the exact amount is on the provider’s site)')}</span></div>
         <hr />
+        <h3>{L('Sesli mesaj', 'Voice messages')}</h3>
+        <label className="field"><span>{L('Sesi yazıya çeviren', 'Transcribed by')}</span>
+          <select value={s.voice?.engine || 'auto'} onChange={async (e) => apply(await api.setSettings({ voiceEngine: e.target.value as any }))}>
+            <option value="auto">{L('Otomatik', 'Automatic')} ({s.voice?.resolved === 'openai' ? 'OpenAI' : s.voice?.resolved === 'gemini' ? 'Gemini' : L('bilgisayarda', 'on this computer')})</option>
+            <option value="local">{L('Bu bilgisayarda (Whisper, ücretsiz)', 'On this computer (Whisper, free)')}</option>
+            <option value="openai">OpenAI</option>
+            <option value="gemini">Gemini</option>
+          </select>
+          <span className="muted">{L('Otomatik: OpenAI anahtarın varsa OpenAI, yoksa Gemini, o da yoksa bilgisayarda çalışan Whisper. Claude ses kabul etmediği için çeviriyi bunlardan biri yapar.', 'Automatic: OpenAI if you have an OpenAI key, otherwise Gemini, otherwise Whisper on this computer. Claude doesn’t accept audio, so one of these does the transcription.')}</span></label>
+        <label className="field"><span>{L('Konuşma dili', 'Spoken language')}</span>
+          <select value={s.voice?.lang || s.lang || 'en'} onChange={async (e) => apply(await api.setSettings({ voiceLang: e.target.value }))}>
+            <option value="tr">Türkçe</option><option value="en">English</option><option value="nl">Nederlands</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="es">Español</option><option value="it">Italiano</option>
+          </select></label>
+        {(s.voice?.resolved === 'local') && <label className="field"><span>{L('Bilgisayardaki model', 'On-computer model')}</span>
+          <select value={s.voice?.size || 'small'} onChange={async (e) => apply(await api.setSettings({ voiceSize: e.target.value as any }))}>
+            <option value="small">{L('Daha doğru (ilk kullanımda ~250 MB iner)', 'More accurate (~250 MB download on first use)')}</option>
+            <option value="base">{L('Daha hızlı (ilk kullanımda ~80 MB iner)', 'Faster (~80 MB download on first use)')}</option>
+          </select>
+          <span className="muted">{L('Model bir kere indirilir, sonra internetsiz çalışır. Sesin bilgisayarından çıkmaz.', 'The model is downloaded once and then works offline. Your voice never leaves your computer.')}</span></label>}
+        <hr />
         <h3>{L('Görünüm', 'Appearance')}</h3>
         <label className="field"><span>{L('Dil', 'Language')}</span>
           <select value={s.lang || 'en'} onChange={async (e) => apply(await api.setSettings({ lang: e.target.value as 'en' | 'tr' }))}>

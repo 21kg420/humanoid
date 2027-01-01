@@ -1,8 +1,8 @@
 // Ana süreçle konuşan köprü. Tarayıcıda (geliştirme) açılırsa sahte bir köprü kullanılır.
 export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'ollama' | 'custom';
 export type ProviderConf = { model: string; helperModel: string; baseUrl: string; hasKey: boolean };
-export type Settings = { provider: ProviderId; providerName: string; providers: Record<ProviderId, ProviderConf>; model: string; lang?: 'en' | 'tr'; dataDir: string; hasKey: boolean; monthDollars: number; monthMessages: number; monthTokens: number };
-export type SettingsPatch = { provider?: ProviderId; model?: string; helperModel?: string; baseUrl?: string; apiKey?: string; lang?: 'en' | 'tr' };
+export type Settings = { provider: ProviderId; providerName: string; providers: Record<ProviderId, ProviderConf>; model: string; lang?: 'en' | 'tr'; dataDir: string; hasKey: boolean; monthDollars: number; monthMessages: number; monthTokens: number; voice?: { engine: 'auto' | 'local' | 'openai' | 'gemini'; lang: string; size: 'base' | 'small'; resolved: 'local' | 'openai' | 'gemini' } };
+export type SettingsPatch = { voiceEngine?: 'auto' | 'local' | 'openai' | 'gemini'; voiceLang?: string; voiceSize?: 'base' | 'small'; provider?: ProviderId; model?: string; helperModel?: string; baseUrl?: string; apiKey?: string; lang?: 'en' | 'tr' };
 export type UpdateInfo = { current: string; latest?: string | null; available?: boolean; notes?: string; error?: string };
 export type Att = { id: string; name: string; kind: 'pdf' | 'image' | 'docx' | 'pptx' | 'xlsx' | 'text'; mime: string; size: number; rel: string; thumb?: string | null };
 export type ApiMsg = { role: 'user' | 'assistant'; content: string; attachments?: Att[] };
@@ -10,14 +10,14 @@ export type ChatReq = { id: string; system: string; relSystem?: string; messages
 export type PickReq = { title: string; query: string; items: { i: number; title: string; snippet: string }[] };
 type Api = {
   loadData(): Promise<any>; saveData(d: any): Promise<boolean>;
-  getSettings(): Promise<Settings>; setSettings(p: SettingsPatch): Promise<Settings>; listModels(): Promise<{ models?: string[]; error?: string }>;
+  getSettings(): Promise<Settings>; setSettings(p: SettingsPatch): Promise<Settings>; listModels(): Promise<{ models?: string[]; error?: string }>; transcribe(samples: Float32Array): Promise<{ text?: string; engine?: string; error?: string }>;
   chooseFolder(): Promise<Settings>; openFolder(): Promise<string>; makeBackup(): Promise<string | null>;
   send(req: ChatReq): void; stop(id: string): void; pick(req: PickReq): Promise<number[] | null>;
   pickFiles(): Promise<(Att | { error: string })[]>; importPaths(p: string[]): Promise<(Att | { error: string })[]>;
   exportSave(name: string, content: string): Promise<string | null>;
   checkUpdate(): Promise<UpdateInfo>; installUpdate(): Promise<{ ok?: boolean; error?: string }>; appVersion(): Promise<string>; suggest(req: { title: string; recent: string; siblings: string[] }): Promise<string | null>;
   importData(name: string, bytes: Uint8Array): Promise<Att | { error: string }>; openFile(rel: string): Promise<string>; pathForFile(f: File): string;
-  on(ch: 'chat:delta' | 'chat:done' | 'chat:error' | 'update:progress', fn: (p: any) => void): () => void;
+  on(ch: 'chat:delta' | 'chat:done' | 'chat:error' | 'update:progress' | 'voice:progress', fn: (p: any) => void): () => void;
 };
 
 function browserMock(): Api {
@@ -32,6 +32,7 @@ function browserMock(): Api {
     getSettings: async () => settings,
     setSettings: async (p) => { settings = { ...settings, ...(p.provider ? { provider: p.provider } : {}), ...(p.model ? { model: p.model } : {}), ...(p.lang ? { lang: p.lang } : {}), ...(typeof p.apiKey === 'string' ? { hasKey: !!p.apiKey.trim() } : {}) }; return settings; },
     listModels: async () => ({ models: [] }),
+    transcribe: async () => ({ error: 'Not available in the browser preview.' }),
     chooseFolder: async () => settings, openFolder: async () => '', makeBackup: async () => 'yedek.json',
     send: (req) => {
       const words = (req.demoText || 'Deneme modu').split(/(?<= )/);

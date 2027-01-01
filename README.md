@@ -33,12 +33,13 @@ A ChatGPT or Claude subscription doesn't include API access; API use is billed s
 - Branches notice each other, and conversations can be merged
 - A NotebookLM-style mind map that expands, collapses and can be rearranged by dragging
 - Attach PDF, image, Word, PowerPoint, Excel and text files
+- Voice messages: speak and your words are typed into the message box (OpenAI, Gemini or free on-computer Whisper)
 - Export to Markdown, windows pinned to the canvas, semantic zoom, branch suggestions
 - Light and dark mode, and a "thought pool" background
 
 ## Privacy
 
-Conversations and files are stored only on your computer, in the `Documents\Humanoid` folder. The API key is stored with Windows encryption. The app only connects to the AI provider you chose (when you send a message) and to GitHub to check for updates.
+Conversations and files are stored only on your computer, in the `Documents\Humanoid` folder. The API key is stored with Windows encryption. Voice messages transcribed on your computer never leave it. The app only connects to the AI provider you chose (when you send a message or use online transcription), to Hugging Face once to download the on-computer speech model, and to GitHub to check for updates.
 
 ## Version history
 

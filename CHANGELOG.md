@@ -4,6 +4,16 @@ Everything that changed in Humanoid, newest first.
 
 Versions before 0.7.0 were built and tested privately before this repository existed, so only their descriptions are listed here; their installers are not published. The screenshots under each version were taken while that version was being tested. From 0.7.0 on, every version has its own installer on the [Releases](../../releases) page.
 
+## v0.9.0
+
+- **Voice messages.** Press the microphone button in a chat window, speak, and press it again: your words appear in the message box, so you can fix them before sending.
+- Transcription is picked automatically: OpenAI if you have an OpenAI key, otherwise Gemini, otherwise Whisper running on your own computer (free and private; the model is downloaded once on first use, then works offline). Claude doesn't accept audio, so it isn't used for this.
+- New "Voice messages" section in Settings: choose who transcribes, the spoken language (Turkish, English, Dutch, German, French, Spanish, Italian) and, for on-computer Whisper, faster or more accurate.
+- While recording you see a timer and a level meter; recordings stop by themselves after 5 minutes.
+- The app only asks Windows for the microphone, never the camera.
+
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.9-voice.png" alt="Recording a voice message" title="Recording a voice message" width="420">
+
 ## v0.8.0
 
 - Works with more AIs, not just Claude. Pick one in Settings → AI connection:

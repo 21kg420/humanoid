@@ -3,6 +3,7 @@ import Markdown from './Markdown';
 import { COLORS, Conv, paint, Win } from './model';
 import { api, Att } from './api';
 import { L, pct } from './i18n';
+import { useVoice, MicButton, VoiceBar } from './Voice';
 
 type Props = {
   conv: Conv; win: Win; demo: boolean;
@@ -20,6 +21,7 @@ export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose,
   const excluded = new Set(conv.excluded || []);
   const nIncl = chain.filter((a) => !excluded.has(a.id)).length;
   const [draft, setDraft] = useState('');
+  const voice = useVoice((t) => setDraft((d) => (d.trim() ? d.replace(/\s*$/, ' ') : '') + t));
   const [pending, setPending] = useState<Att[]>([]);
   const [fileErr, setFileErr] = useState('');
   const [dragOver, setDragOver] = useState(false);
@@ -163,7 +165,9 @@ export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose,
           {fileErr && <div className="err">{fileErr}</div>}
         </div>
       )}
+      <VoiceBar v={voice} />
       <footer>
+        <MicButton v={voice} />
         <button className="icon attach" aria-label={L("Dosya ekle", "Attach file")} title={L("Dosya ekle (PDF, görsel, Word, PowerPoint, Excel, metin). Sürükleyip bırakabilir ya da Ctrl+V ile görsel yapıştırabilirsin.", "Attach a file (PDF, image, Word, PowerPoint, Excel, text). You can also drag and drop, or paste an image with Ctrl+V.")} onClick={async () => addResults(await api.pickFiles())}>
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" /></svg>
         </button>

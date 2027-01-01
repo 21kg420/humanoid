@@ -4,6 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+const voice = require('./voice.cjs');
 const { PROVIDERS, ids: PROVIDER_IDS, baseOf, toChatMessages, streamChat, complete, listModels } = require('./providers.cjs');
 const fs = require('node:fs');
 
@@ -40,6 +41,9 @@ function loadSettings() {
     providers,
     dataDir: s.dataDir || path.join(app.getPath('documents'), 'Humanoid'),
     usage: s.usage || {},
+    voiceEngine: ['auto', 'local', 'openai', 'gemini'].includes(s.voiceEngine) ? s.voiceEngine : 'auto',
+    voiceLang: s.voiceLang || '',
+    voiceSize: s.voiceSize === 'base' ? 'base' : 'small',
   };
 }
 function saveSettings(s) { writeJSONAtomic(SETTINGS_FILE(), s); }
@@ -64,7 +68,7 @@ function publicSettings(s) {
   const a = active(s);
   const providers = {};
   for (const id of PROVIDER_IDS) { const c = s.providers[id]; providers[id] = { model: c.model, helperModel: c.helperModel, baseUrl: c.baseUrl || PROVIDERS[id].base || '', hasKey: !!getApiKey(s, id) }; }
-  return { provider: a.id, providerName: a.name, providers, model: a.model, lang: s.lang, dataDir: s.dataDir, hasKey: a.usable, monthDollars: m.dollars, monthMessages: m.messages, monthTokens: m.tokens || 0 };
+  return { provider: a.id, providerName: a.name, providers, model: a.model, lang: s.lang, dataDir: s.dataDir, hasKey: a.usable, monthDollars: m.dollars, monthMessages: m.messages, monthTokens: m.tokens || 0, voice: { engine: s.voiceEngine, lang: s.voiceLang || s.lang, size: s.voiceSize, resolved: voiceEngineFor(s) } };
 }
 
 // ---------- Markdown kopyaları ----------
@@ -102,6 +106,11 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.once('ready-to-show', () => win.show());
+  // Mikrofon izni: sadece ses; kamera istenirse reddedilir
+  win.webContents.session.setPermissionRequestHandler((_wc, permission, cb, details) => {
+    if (permission === 'media') return cb(!(details.mediaTypes || []).includes('video'));
+    cb(true);
+  });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
@@ -130,6 +139,9 @@ ipcMain.handle('settings:set', (_e, patch) => {
   const s = loadSettings();
   if (patch.lang === 'en' || patch.lang === 'tr') { s.lang = patch.lang; LANG = patch.lang; }
   if (patch.provider && PROVIDERS[patch.provider]) s.provider = patch.provider;
+  if (['auto', 'local', 'openai', 'gemini'].includes(patch.voiceEngine)) s.voiceEngine = patch.voiceEngine;
+  if (typeof patch.voiceLang === 'string' && /^[a-z]{2}$/.test(patch.voiceLang)) s.voiceLang = patch.voiceLang;
+  if (patch.voiceSize === 'base' || patch.voiceSize === 'small') s.voiceSize = patch.voiceSize;
   const c = s.providers[s.provider];
   if (typeof patch.model === 'string') c.model = patch.model.trim();
   if (typeof patch.helperModel === 'string') c.helperModel = patch.helperModel.trim();
@@ -146,6 +158,49 @@ ipcMain.handle('settings:set', (_e, patch) => {
   }
   saveSettings(s);
   return publicSettings(s);
+});
+// ---------- Sesli mesaj ----------
+function voiceEngineFor(s) {
+  if (s.voiceEngine !== 'auto') return s.voiceEngine;
+  if (getApiKey(s, 'openai')) return 'openai';
+  if (getApiKey(s, 'gemini')) return 'gemini';
+  return 'local';
+}
+ipcMain.handle('voice:transcribe', async (e, samples) => {
+  const s = loadSettings();
+  const engine = voiceEngineFor(s);
+  const lang = s.voiceLang || s.lang;
+  const arr = samples instanceof Float32Array ? samples : new Float32Array(samples || []);
+  if (arr.length < 16000 * 0.3) return { error: T('Kayıt çok kısa. Düğmeye basıp konuş, bitince tekrar bas.', 'The recording is too short. Press the button, speak, then press it again.') };
+  const seconds = arr.length / 16000;
+  try {
+    if (engine === 'openai') {
+      const key = getApiKey(s, 'openai');
+      if (!key) return { error: T('OpenAI anahtarı yok. Ayarlar’dan ekle ya da bilgisayarda çevirmeyi seç.', 'No OpenAI key. Add one in Settings or choose on-computer transcription.') };
+      const r = await voice.viaOpenAI({ base: baseOf('openai', s.providers.openai), key, samples: arr, lang });
+      return r;
+    }
+    if (engine === 'gemini') {
+      const key = getApiKey(s, 'gemini');
+      if (!key) return { error: T('Gemini anahtarı yok. Ayarlar’dan ekle ya da bilgisayarda çevirmeyi seç.', 'No Gemini key. Add one in Settings or choose on-computer transcription.') };
+      let model = s.providers.gemini.helperModel || s.providers.gemini.model;
+      if (!model) { try { const list = await listModels({ id: 'gemini', conf: s.providers.gemini, key }); model = list.find((m) => /flash/i.test(m) && !/lite/i.test(m)) || list.find((m) => /flash/i.test(m)) || list[0]; } catch {} }
+      if (!model) return { error: T('Gemini için bir model bulunamadı. Ayarlar’dan Gemini’yi seçip bir model seç.', 'No Gemini model found. Choose Gemini in Settings and pick a model.') };
+      const r = await voice.viaGemini({ key, model, samples: arr, lang });
+      if (r.usage) addUsage(model, { input_tokens: r.usage.promptTokenCount || 0, output_tokens: r.usage.candidatesTokenCount || 0 }, false);
+      return r;
+    }
+    const r = await voice.viaLocal({ cacheDir: path.join(app.getPath('userData'), 'models'), size: s.voiceSize, samples: arr, lang,
+      onProgress: (pct, total) => { if (!e.sender.isDestroyed()) e.sender.send('voice:progress', { pct, mb: Math.round(total / 1048576) }); } });
+    return r;
+  } catch (err) {
+    console.error('ses çevirme başarısız', err && err.message);
+    const st = err && err.status;
+    if (st === 401 || st === 403) return { error: T('Ses çevirici anahtarı kabul etmedi. Ayarlar’dan kontrol et.', 'The transcription service didn’t accept the key. Check it in Settings.') };
+    if (st === 429) return { error: T('Çok fazla istek gitti. Biraz bekleyip tekrar dene.', 'Too many requests. Wait a moment and try again.') };
+    if (engine === 'local') return { error: T('Bilgisayardaki ses modeli çalışmadı. İlk kullanımda model indirilir; internet bağlantını kontrol edip tekrar dene.', 'The on-computer speech model didn’t work. It is downloaded on first use; check your internet connection and try again.') + (err && err.message ? ` (${String(err.message).slice(0, 120)})` : '') };
+    return { error: T('Ses yazıya çevrilemedi: ', 'Couldn’t transcribe the voice message: ') + String((err && err.message) || '').slice(0, 200) };
+  }
 });
 // Seçili sağlayıcının modellerini getirir
 ipcMain.handle('models:list', async () => {

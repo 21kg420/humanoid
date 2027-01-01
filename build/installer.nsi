@@ -1,7 +1,7 @@
 Unicode true
 !include "MUI2.nsh"
 !define APP "Humanoid"
-!define VER "0.8.0"
+!define VER "0.9.0"
 Name "${APP}"
 OutFile "..\release\Humanoid-Setup-${VER}.exe"
 InstallDir "$LOCALAPPDATA\Programs\Humanoid"
@@ -29,10 +29,10 @@ LangString WelcomeText ${LANG_ENGLISH} "Humanoid lets you arrange AI conversatio
 LangString WelcomeText ${LANG_TURKISH} "Humanoid, yapay zekâ konuşmalarını sonsuz bir kanvas üzerinde baloncuklar halinde düzenlemeni sağlar.$\r$\n$\r$\nKurulum sadece senin kullanıcı hesabına yapılır, yönetici izni gerekmez.$\r$\n$\r$\nDevam etmek için İleri'ye bas."
 LangString RunText ${LANG_ENGLISH} "Open Humanoid now"
 LangString RunText ${LANG_TURKISH} "Humanoid'i şimdi aç"
-VIProductVersion "0.8.0.0"
+VIProductVersion "0.9.0.0"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductName" "Humanoid"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "FileDescription" "Humanoid setup"
-VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "0.8.0"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "0.9.0"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "Kaan Güryuva"
 
 Section "Install"
