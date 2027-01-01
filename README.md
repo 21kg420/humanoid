@@ -1,25 +1,31 @@
 # Humanoid
 
-Yapay zekâ sohbetleri için sonsuz bir kanvas. Her konuşma bir baloncuk; konuşmalar dallara ayrılır, birleşir ve soldaki zihin haritasında ağaç olarak görünür.
+An infinite canvas for AI conversations. Every conversation is a bubble: conversations branch off, merge, and show up as a tree in the mind map on the left.
 
-## Kurulum (Windows)
+The app is available in **English** and **Turkish** (Settings → Appearance → Language).
 
-1. [Releases](../../releases/latest) sayfasından `Humanoid-Kurulum-x.y.z.exe` dosyasını indir.
-2. Çift tıkla. Windows "bilgisayarınızı korudu" uyarısı gösterirse "Ek bilgi", sonra "Yine de çalıştır".
-3. Kurulum yönetici izni istemez; Humanoid masaüstüne ve Başlat menüsüne eklenir.
+## Installation (Windows)
 
-İlk kurulumdan sonra yeni sürümler uygulamanın içinden gelir: üstte "Güncelle" çubuğu çıkar ya da Ayarlar → Güncellemeler.
+1. Download `Humanoid-Setup-x.y.z.exe` from the [Releases](../../releases/latest) page.
+2. Double-click it. If Windows shows "Windows protected your PC", click "More info", then "Run anyway".
+3. The installer doesn't ask for administrator permission; Humanoid is added to your desktop and Start menu.
 
-## Neler var
+After the first install, new versions come from inside the app: an "Update" bar appears at the top, or go to Settings → Updates.
 
-- Sonsuz kanvas, sürüklenebilir konuşma baloncukları, aynı anda birden çok sohbet penceresi
-- Mesajdan dal açma; yeni dal üst konuşmaların bütün mesajlarını görür
-- Dalların birbirini fark etmesi ve konuşmaları birleştirme
-- NotebookLM tarzı, açılıp kapanan ve sürüklenebilen zihin haritası
-- PDF, görsel, Word, PowerPoint, Excel ve metin dosyası ekleme
-- Dışa aktarma, kanvasa sabitlenen pencereler, anlamsal yakınlaştırma, dal önerileri
-- Aydınlık ve karanlık mod, düşünce havuzu arka planı
+## Connecting Claude
 
-## Gizlilik
+Humanoid talks to Claude through your own API key from the [Claude Console](https://platform.claude.com). Paste it in Settings → AI connection. Without a key the app runs in demo mode: replies are fake and free, so you can try everything first.
 
-Konuşmalar ve dosyalar sadece bilgisayarında, `Belgeler\Humanoid` klasöründe saklanır. API anahtarı Windows'un şifrelemesiyle saklanır. Uygulama yalnızca Claude API'ye (mesaj gönderdiğinde) ve güncelleme kontrolü için GitHub'a bağlanır.
+## Features
+
+- Infinite canvas with draggable conversation bubbles and several chat windows open at once
+- Branch from any message; a new branch sees every message of its parent conversations
+- Branches notice each other, and conversations can be merged
+- A NotebookLM-style mind map that expands, collapses and can be rearranged by dragging
+- Attach PDF, image, Word, PowerPoint, Excel and text files
+- Export to Markdown, windows pinned to the canvas, semantic zoom, branch suggestions
+- Light and dark mode, and a "thought pool" background
+
+## Privacy
+
+Conversations and files are stored only on your computer, in the `Documents\Humanoid` folder. The API key is stored with Windows encryption. The app only connects to the Claude API (when you send a message) and to GitHub to check for updates.
