@@ -4,6 +4,15 @@ Everything that changed in Humanoid, newest first.
 
 Versions before 0.7.0 were built and tested privately before this repository existed, so only their descriptions are listed here; their installers are not published. The screenshots under each version were taken while that version was being tested. From 0.7.0 on, every version has its own installer on the [Releases](../../releases) page.
 
+## v0.11.0
+
+- **The AI can write into other branches.** Ask for example "put the sound analysis in the Rhythm branch and the image analysis in the Imagery branch": the analyses land in those branches instead of piling up in one reply. Or say "ask this in the Imagery branch and answer there": the message is sent in that branch and answered with that branch's own context.
+- **Guided tour.** On first launch a short tour shows what is where: canvas, mind map, chat window, branching, voice, files, projects and settings. Skip it any time.
+- **What's new.** A bell icon at the top right shows what changed in each version, with a red dot after an update. "Show me" next to an item highlights that feature on screen. After an update the box opens once by itself; close it with × or Esc.
+- Hovering the number on a bubble now explains it: it is the number of messages in that conversation.
+
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.11-tour.png" alt="Guided tour" title="Guided tour" width="420"> <img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.11-whats-new.png" alt="What's new" title="What's new" width="420">
+
 ## v0.10.0
 
 - **Import from Claude.** Bring your claude.ai conversations into Humanoid: export your data on claude.ai, then choose the file in the project menu → "Import from Claude" (or Settings → Storage). Search, pick the conversations you want, and each one becomes a bubble with all its messages, in this project or a new one.

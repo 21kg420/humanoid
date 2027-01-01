@@ -12,6 +12,7 @@ import ThoughtPool, { Warp } from './ThoughtPool';
 import { useUpdates, UpdateBar } from './Update';
 import { L, pct, setLang, getLang } from './i18n';
 import ImportDialog from './ImportDialog';
+import { BellButton, FULL_TOUR, Prep, Tour, WhatsNew, unseen } from './Guide';
 
 type BubbleData = { title: string; color: string; count: number; open: boolean; sel: boolean; multi: boolean; merged: boolean; summary: string };
 const hid = { opacity: 0, pointerEvents: 'none' as const, left: '50%', top: '50%', width: 1, height: 1, minWidth: 0, minHeight: 0, border: 0 };
@@ -21,7 +22,7 @@ function Bubble({ data }: NodeProps<Node<BubbleData>>) {
     <div className={'bubble' + (data.sel ? ' sel' : '') + (data.open ? ' open' : '') + (data.multi ? ' multi' : '') + (data.merged ? ' merged' : '')} style={{ width: size, height: size, background: data.color, ['--c' as any]: data.color }} title={data.title}>
       <span className="btitle">{data.title}</span>
       {data.summary && <div className="sum" aria-hidden="true"><b>{data.title}</b><br />{data.summary}<div className="muted small">{data.count} {L('mesaj', 'messages')}</div></div>}
-      {data.count > 0 && <em aria-label={data.count + L(' mesaj', ' messages')}>{data.count}</em>}
+      {data.count > 0 && <em aria-label={data.count + L(' mesaj', ' messages')} title={L(`Bu konuşmada ${data.count} mesaj var`, `${data.count} messages in this conversation`)}>{data.count}</em>}
       <Handle type="target" position={Position.Top} isConnectable={false} style={hid} />
       <Handle type="source" position={Position.Bottom} isConnectable={false} style={hid} />
     </div>
@@ -47,6 +48,27 @@ function Workspace() {
   const [settings, setSettings] = useState<S | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [tour, setTour] = useState<string[] | null>(null);
+  const [showNews, setShowNews] = useState(false);
+  const [appVer, setAppVer] = useState('');
+  const guided = useRef(false);
+  useEffect(() => { api.appVersion().then(setAppVer); }, []);
+  // İlk açılışta tur, güncellemeden sonra Yenilikler
+  useEffect(() => {
+    if (!data || !appVer || guided.current) return;
+    guided.current = true;
+    if (!data.tutorialDone) setTimeout(() => setTour(FULL_TOUR), 700);
+    else if (data.seenVersion !== appVer && unseen(data.seenVersion).length) setTimeout(() => setShowNews(true), 700);
+  }, [data, appVer]);
+  const markSeen = (extra: Partial<Data> = {}) => update((d) => ({ ...d, seenVersion: appVer || d.seenVersion, ...extra }));
+  const onPrep = (p: Prep) => {
+    if (p === 'openMap') update((d) => ({ ...d, mapOpen: true }));
+    if (p === 'openConv' && dataRef.current) {
+      const d = dataRef.current;
+      const open = d.windows.find((w) => !w.minimized && d.convs.some((c) => c.id === w.convId && c.projectId === d.activeProjectId));
+      if (!open) { const c = d.convs.find((k) => k.projectId === d.activeProjectId && k.messages.length) || d.convs.find((k) => k.projectId === d.activeProjectId); if (c) openWin(c.id); }
+    }
+  };
   const [dialog, setDialog] = useState<null | { kind: 'newProject' | 'renameProject' | 'deleteProject' | 'deleteConv' | 'branch' | 'reparent'; id?: string; msgId?: string | null; text?: string }>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [multi, setMulti] = useState<string[]>([]);
@@ -107,6 +129,7 @@ function Workspace() {
     const d = dataRef.current; if (!d || d.suggestions === false) return;
     const c = d.convs.find((x) => x.messages.some((m) => m.id === aid)); if (!c) return;
     const i = c.messages.findIndex((m) => m.id === aid);
+    const am = c.messages[i]; if (am && (am.created?.length || am.changed?.length)) return; // yapay zekâ zaten dal açtı ya da düzenledi
     const u = [...c.messages.slice(0, i)].reverse().find((m) => m.role === 'user');
     if (!u || c.messages.filter((m) => m.role === 'user').length < 2) return;
     const siblings = d.convs.filter((x) => x.parentId === c.id).map((x) => x.title);
@@ -278,6 +301,7 @@ function Workspace() {
   // Yapay zekânın cevabındaki eylem bloğunu okur: dal açma, renk değiştirme, yeniden adlandırma
   const applyBranches = (msgId: string) => {
     let made = false;
+    const asks: { convId: string; text: string }[] = [];
     update((d) => {
       const conv = d.convs.find((c) => c.messages.some((m) => m.id === msgId));
       const msg = conv?.messages.find((m) => m.id === msgId);
@@ -286,6 +310,7 @@ function Workspace() {
       if (text === msg.text) return d;
       const created: { convId: string; title: string }[] = [];
       const changed: string[] = [];
+      asks.length = 0;
       let convsNow: Conv[] = d.convs.slice();
       const newIds = new Set<string>();
       const low = (t: string) => t.toLocaleLowerCase('tr').trim();
@@ -322,6 +347,17 @@ function Workspace() {
           const ids = [t.id, ...(sp.withBranches ? descendants(convsNow, t.id).map((k) => k.id) : [])];
           ids.forEach((id) => patch(id, (k) => ({ ...k, color: col })));
           changed.push(L(`${t.title}: renk değişti`, `${t.title}: color changed`));
+        } else if (sp.type === 'note') {
+          const t = find(sp.target); if (!t || t.id === conv.id) continue;
+          patch(t.id, (k) => ({ ...k, updatedAt: now(), messages: [...k.messages, { id: uid(), role: 'assistant' as const, text: sp.text!.trim(), at: now() }] }));
+          changed.push(L(`“${t.title}” dalına yazıldı`, `written into “${t.title}”`));
+        } else if (sp.type === 'ask') {
+          // Başka daldan gelen bir soruya verilen cevap yeni sorular açamaz (dallar arası döngü olmasın)
+          const prevUser = [...conv.messages.slice(0, conv.messages.findIndex((x) => x.id === msgId))].reverse().find((x) => x.role === 'user');
+          if (prevUser?.viaAsk) continue;
+          const t = find(sp.target); if (!t || t.id === conv.id || asks.length >= 4 || t.messages.some((x) => x.streaming)) continue;
+          asks.push({ convId: t.id, text: sp.text!.trim() });
+          changed.push(L(`“${t.title}” dalına soruldu`, `asked in “${t.title}”`));
         } else if (sp.type === 'rename') {
           const t = find(sp.target); if (!t || !sp.title) continue;
           changed.push(L(`“${t.title}” → “${sp.title}”`, `“${t.title}” → “${sp.title}”`));
@@ -334,7 +370,15 @@ function Workspace() {
       return { ...d, convs: convsNow,
         mapCollapsed: { ...(d.mapCollapsed || {}), [pidOf]: (d.mapCollapsed?.[pidOf] || []).filter((x) => x !== conv.id && !newIds.has(x)) } };
     });
-    return made;
+    // Başka dala gönderilen mesajlar: o dal kendi bağlamıyla cevaplar
+    // update() sonraki çizimde çalışır; bu yüzden listeye kısa bir beklemeden sonra bakılır
+    setTimeout(() => {
+      for (const a of asks) {
+        const t = dataRef.current?.convs.find((k) => k.id === a.convId); if (!t) continue;
+        ask(t, [...t.messages, { id: uid(), role: 'user' as const, text: a.text, at: now(), viaAsk: true }]);
+      }
+    }, 60);
+    return made || asks.length > 0;
   };
   const pickFromMap = (id: string, additive = false) => {
     if (additive || multi.length) { toggleMulti(id); return; }
@@ -391,7 +435,8 @@ function Workspace() {
             : <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></svg>}
         </button>
         {settings && !settings.hasKey && <span className="badge" title={L('API anahtarı girilmedi; cevaplar sahte ve ücretsiz', 'No API key yet; replies are fake and free')}>{L('Deneme modu', 'Demo mode')}</span>}
-        <button onClick={() => setShowSettings(true)}>{L('Ayarlar', 'Settings')}</button>
+        <BellButton badge={unseen(data.seenVersion).length > 0} onClick={() => setShowNews(true)} />
+        <button className="settings-btn" onClick={() => setShowSettings(true)}>{L('Ayarlar', 'Settings')}</button>
       </div>
 
       <div className="body">
@@ -449,6 +494,8 @@ function Workspace() {
       </div>
       </div>
 
+      {showNews && <WhatsNew seen={data.seenVersion} current={appVer} onClose={() => { setShowNews(false); markSeen(); }} onShow={(ids) => { setShowNews(false); markSeen(); setTour(ids); }} onTour={() => { setShowNews(false); markSeen(); setTour(FULL_TOUR); }} />}
+      {tour && <Tour ids={tour} onPrep={onPrep} onClose={() => { setTour(null); markSeen({ tutorialDone: true }); }} />}
       {importing && <ImportDialog projectName={project.name} onClose={() => setImporting(false)} onImport={doImport} />}
       {showSettings && <Settings onImport={() => { setShowSettings(false); setImporting(true); }} onClose={() => setShowSettings(false)} onChange={setSettings} awareness={data.awareness !== false} onAwareness={(v) => update((d) => ({ ...d, awareness: v }))}
         theme={themePref} onTheme={(t) => update((d) => ({ ...d, theme: t }))}

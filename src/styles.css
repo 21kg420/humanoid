@@ -242,3 +242,30 @@ hr { border:0; border-top:1px solid var(--line); margin:4px 0; width:100%; }
 .import-row input { margin-top:3px; min-height:0; }
 .steps { margin:0; padding-left:22px; display:flex; flex-direction:column; gap:4px; }
 .stop-inline { align-self:flex-start; }
+
+/* Tanıtım turu */
+.tour { position:fixed; inset:0; z-index:2000; }
+.tour-dim { position:absolute; inset:0; background:var(--scrim); }
+.tour-hole { position:absolute; border-radius:14px; box-shadow:0 0 0 9999px var(--scrim), 0 0 0 3px var(--link); pointer-events:none; transition:left .25s ease, top .25s ease, width .25s ease, height .25s ease; }
+.tour-card { position:absolute; background:var(--w); border:1px solid var(--line); border-radius:16px; padding:18px 18px 14px; box-shadow:0 14px 40px var(--shadow); display:flex; flex-direction:column; gap:8px; transition:left .25s ease, top .25s ease; }
+.tour-card h3 { font-size:18px; }
+.tour-card p { margin:0; line-height:1.5; }
+.tour-card .row { display:flex; gap:8px; align-items:center; margin-top:6px; }
+@media (prefers-reduced-motion: reduce) { .tour-hole, .tour-card { transition:none; } }
+
+/* Çan ve Yenilikler */
+.bell { position:relative; width:40px; padding:0; display:grid; place-items:center; }
+.bell-dot { position:absolute; top:7px; right:8px; width:9px; height:9px; border-radius:50%; background:#B3261E; border:2px solid var(--w); }
+.wn-backdrop { position:fixed; inset:0; z-index:1500; }
+.whatsnew { position:fixed; top:60px; right:16px; width:420px; max-height:calc(100vh - 80px); z-index:1501; background:var(--w); border:1px solid var(--line); border-radius:16px; box-shadow:0 14px 40px var(--shadow); display:flex; flex-direction:column; }
+.wn-head { display:flex; align-items:center; gap:8px; padding:14px 14px 10px 18px; border-bottom:1px solid var(--line); }
+.wn-head h2 { font-size:18px; }
+.wn-body { overflow:auto; padding:6px 18px 12px; }
+.wn-ver { padding:10px 0; border-bottom:1px solid var(--line); }
+.wn-ver:last-child { border-bottom:0; }
+.wn-vlabel { font-weight:700; font-size:13.5px; margin-bottom:6px; display:flex; gap:8px; align-items:center; }
+.wn-new { background:#B3261E; color:#fff; font-size:11px; border-radius:8px; padding:1px 7px; }
+.wn-ver:not(.fresh) { opacity:.78; }
+.wn-item { display:flex; gap:12px; align-items:flex-start; justify-content:space-between; padding:6px 0; }
+.wn-item button { flex:none; min-height:32px; font-size:13.5px; }
+.wn-foot { padding:10px 18px 14px; border-top:1px solid var(--line); }
