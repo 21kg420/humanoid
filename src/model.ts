@@ -1,0 +1,321 @@
+import type { Att, ApiMsg } from './api';
+import { L, getLang } from './i18n';
+export type Msg = { id: string; role: 'user' | 'assistant'; text: string; at: string; streaming?: boolean; error?: string; related?: { convId: string; title: string; n: number }[]; attachments?: Att[]; suggest?: { title: string; dismissed?: boolean } };
+export type Conv = {
+  id: string; projectId: string; title: string; color: string; x: number; y: number; createdAt: string; updatedAt: string; messages: Msg[];
+  parentId?: string | null;    // hangi konuşmadan dallandı
+  branchMsgId?: string | null; // üst konuşmanın hangi mesajından dallandı
+  excluded?: string[];         // kullanıcının bu dala dahil etmediği üst konuşmalar
+  mergedFrom?: string[];       // birleştirmeyle oluştuysa kaynak konuşmalar
+};
+export type Related = { convId: string; title: string; n: number };
+export type Win = { convId: string; x: number; y: number; w: number; h: number; z: number; minimized: boolean; pin?: 'screen' | 'canvas'; fx?: number; fy?: number; fw?: number; fh?: number };
+export type Project = { id: string; name: string };
+export type Data = {
+  version: 1; projects: Project[]; activeProjectId: string; convs: Conv[]; windows: Win[];
+  viewports: Record<string, { x: number; y: number; zoom: number }>;
+  mapCollapsed?: Record<string, string[]>; mapOpen?: boolean; mapWidth?: number; awareness?: boolean; suggestions?: boolean; autoUpdate?: boolean; mapOffsets?: Record<string, Record<string, { dx: number; dy: number }>>; theme?: 'light' | 'dark' | 'system'; sampleAdded?: boolean;
+};
+
+export const COLORS = ['#2B66A3', '#A94E2A', '#27705A', '#80600F', '#6A4C93', '#17211F'];
+export const defaultTitle = () => L('Yeni konuşma', 'New conversation');
+export const isDefaultTitle = (t: string) => t === 'Yeni konuşma' || t === 'New conversation';
+// Siyah renk karanlık temada kaybolmasın diye çizgi ve kenarlarda yazı rengine döner
+export const paint = (c: string) => (c.toUpperCase() === '#17211F' ? 'var(--ink)' : c);
+export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+export const now = () => new Date().toISOString();
+
+export function freshData(): Data {
+  const p = { id: uid(), name: L('İlk proje', 'First project') };
+  return { version: 1, projects: [p], activeProjectId: p.id, convs: [], windows: [], viewports: {}, mapOpen: true };
+}
+
+// Kökten başlayıp bu konuşmanın ebeveynine kadar üst konuşmalar
+export function ancestors(convs: Conv[], c: Conv): Conv[] {
+  const out: Conv[] = []; const seen = new Set<string>([c.id]);
+  let cur = c;
+  while (cur.parentId) {
+    const p = convs.find((x) => x.id === cur.parentId);
+    if (!p || seen.has(p.id)) break;
+    seen.add(p.id); out.unshift(p); cur = p;
+  }
+  return out;
+}
+// Bağlamı oluşturan bütün konuşmalar: üst konuşmalar ve birleştirme kaynakları (onların üstleri dahil), sıralı ve tekrarsız
+export function contextChain(convs: Conv[], c: Conv): Conv[] {
+  const out: Conv[] = []; const seen = new Set<string>([c.id]);
+  const parentsOf = (x: Conv) => [...(x.mergedFrom || []), ...(x.parentId ? [x.parentId] : [])].map((id) => convs.find((k) => k.id === id)).filter(Boolean) as Conv[];
+  const visit = (x: Conv, depth: number) => {
+    if (depth > 50) return;
+    for (const p of parentsOf(x)) { if (seen.has(p.id)) continue; seen.add(p.id); visit(p, depth + 1); out.push(p); }
+  };
+  visit(c, 0);
+  return out;
+}
+export function descendants(convs: Conv[], id: string): Conv[] {
+  const out: Conv[] = []; const stack = [id];
+  while (stack.length) { const k = stack.pop()!; for (const c of convs) if (c.parentId === k && !out.includes(c)) { out.push(c); stack.push(c.id); } }
+  return out;
+}
+
+// Claude'a gidecek mesajlar: hatalı boş cevapları at, art arda aynı rolü birleştir.
+export function toApiMessages(msgs: Msg[]) {
+  const out: ApiMsg[] = [];
+  for (const m of msgs) {
+    if (m.role === 'assistant' && (m.streaming || !m.text.trim())) continue;
+    const atts = m.role === 'user' ? m.attachments || [] : [];
+    if (!m.text.trim() && !atts.length) continue;
+    const last = out[out.length - 1];
+    if (last && last.role === m.role) { last.content += (last.content && m.text ? '\n\n' : '') + m.text; if (atts.length) last.attachments = [...(last.attachments || []), ...atts]; }
+    else out.push({ role: m.role, content: m.text, ...(atts.length ? { attachments: atts } : {}) });
+  }
+  while (out.length && out[0].role !== 'user') out.shift();
+  return out;
+}
+const done = (m: Msg) => !m.streaming && (!!m.text.trim() || !!m.attachments?.length);
+
+// Tam detay bağlam: dahil edilen her üst konuşmanın bütün mesajları, olduğu gibi.
+export type RelPart = { convId: string; title: string; text: string };
+export function buildContext(projectName: string, conv: Conv, convs: Conv[], pendingUserText: string, related: RelPart[] = []) {
+  const chain = contextChain(convs, conv);
+  const excluded = new Set(conv.excluded || []);
+  const included = chain.filter((a) => !excluded.has(a.id));
+  let system = `You are the assistant inside a thinking app called Humanoid. The user organizes conversations as bubbles on an infinite canvas and splits ideas into branches. Project name: "${projectName}". This conversation's title: "${conv.title}". Always reply in the language the user writes in.`;
+  if (chain.length) {
+    system += conv.mergedFrom?.length ? `\n\nThis conversation was started by merging these conversations: ${conv.mergedFrom.map((id) => convs.find((k) => k.id === id)?.title).filter(Boolean).join(' + ')}. Bring together what was built up in all of them.` : '';
+    system += `\n\nThis conversation is a branch of a thought tree. Path: ${[...chain.map((a) => a.title), conv.title].join(' → ')}. The full text of the parent conversations is below; the user doesn't need to repeat it. Use this information but stay focused on this branch's own topic.`;
+    for (let i = 0; i < chain.length; i++) {
+      const a = chain[i];
+      if (excluded.has(a.id)) continue;
+      const child = chain.find((k) => k.parentId === a.id) || (conv.parentId === a.id ? conv : null);
+      system += `\n\n<parent_conversation title="${a.title.replace(/"/g, "'")}">`;
+      for (const m of a.messages.filter(done)) {
+        system += `\n${m.role === 'user' ? 'User' : 'Claude'}: ${m.text}`;
+        if (m.attachments?.length) system += ` [attached: ${m.attachments.map((x) => x.name).join(', ')}]`;
+        if (child && m.id === child.branchMsgId) system += `\n[the branch «${child.title}» was opened after this message]`;
+      }
+      system += `\n</parent_conversation>`;
+    }
+    const ex = chain.filter((a) => excluded.has(a.id));
+    if (ex.length) system += `\n\nThe user chose not to include these parent conversations in this branch: ${ex.map((a) => a.title).join(', ')}.`;
+  }
+  let relSystem = '';
+  if (related.length) {
+    relSystem = `The excerpts below come from OTHER branches of the same project and were found to be related to the user's new message. Use them if they help and mention naturally which branch they come from (for example "as we discussed in the Hel branch…"). If the user already asked the same thing in another branch, say so and recall the answer given there. Ignore them if they are unrelated.\n<related_branches>`;
+    for (const p of related) relSystem += `\n<excerpt branch="${p.title.replace(/"/g, "'")}">\n${p.text}\n</excerpt>`;
+    relSystem += `\n</related_branches>`;
+  }
+  const own = conv.messages.filter(done).length;
+  const contextFiles: { from: string; att: Att }[] = [];
+  for (const a of included) for (const msg of a.messages) for (const att of msg.role === 'user' ? msg.attachments || [] : []) contextFiles.push({ from: a.title, att });
+  const ownFiles = conv.messages.flatMap((x) => (x.role === 'user' ? x.attachments || [] : []));
+  const mb = (n: number) => (n / 1048576).toFixed(n < 1048576 ? 2 : 1) + ' MB';
+  const fileTokens = [...ownFiles, ...contextFiles.map((c) => c.att)].reduce((t, f) => t + (f.kind === 'image' ? 1600 : f.kind === 'pdf' ? Math.round(f.size / 1024 * 0.9) + 1500 : Math.round(f.size / 3.5)), 0);
+  const chars = system.length + relSystem.length + conv.messages.reduce((s, m) => s + m.text.length, 0) + pendingUserText.length;
+  const tokens = Math.round(chars / 3.5) + fileTokens;
+  const q = pendingUserText.replace(/\s+/g, ' ').slice(0, 120);
+  const tr = getLang() === 'tr';
+  let demo = tr
+    ? `**Deneme modu:** bu cevap Claude’dan gelmiyor, ücret yok.\n\nSorduğun: «${q}${pendingUserText.length > 120 ? '…' : ''}»\n\nGerçek modda Claude şunları görecekti:\n\n- Bu konuşmanın kendi geçmişi: ${own} mesaj`
+    : `**Demo mode:** this reply doesn’t come from Claude and costs nothing.\n\nYou asked: «${q}${pendingUserText.length > 120 ? '…' : ''}»\n\nIn real mode Claude would have seen:\n\n- This conversation’s own history: ${own} messages`;
+  for (const a of included) demo += tr ? `\n- ${a.title}: ${a.messages.filter(done).length} mesaj (tam)` : `\n- ${a.title}: ${a.messages.filter(done).length} messages (full)`;
+  for (const a of chain.filter((x) => excluded.has(x.id))) demo += tr ? `\n- ${a.title}: dahil değil` : `\n- ${a.title}: not included`;
+  if (!chain.length) demo += tr ? `\n- Bu bir kök konuşma, üst konuşması yok` : `\n- This is a root conversation with no parents`;
+  if (ownFiles.length) demo += (tr ? `\n- Bu konuşmadaki dosyalar: ` : `\n- Files in this conversation: `) + ownFiles.map((f) => `${f.name} (${mb(f.size)})`).join(', ');
+  if (contextFiles.length) demo += (tr ? `\n- Üst konuşmalardan gelen dosyalar: ` : `\n- Files from parent conversations: `) + contextFiles.map((c) => `${c.att.name} («${c.from}»)`).join(', ');
+  if (related.length) {
+    const g: Record<string, number> = {}; related.forEach((p) => (g[p.title] = (g[p.title] || 0) + 1));
+    demo += (tr ? `\n\nBaşka dallardan ilgili bulunan parçalar:\n` : `\n\nRelated excerpts found in other branches:\n`) + Object.entries(g).map(([t, n]) => (tr ? `\n- ${t}: ${n} parça` : `\n- ${t}: ${n} excerpt${n > 1 ? 's' : ''}`)).join('');
+    demo += tr ? `\n\n*Deneme modunda ilgili parçalar sadece kelime eşleşmesiyle bulunuyor; gerçek modda bu işi Haiku yapar ve anlamca ilgili olanları da yakalar.*` : `\n\n*In demo mode related excerpts are found by word matching only; in real mode Haiku does this and also catches parts that are related in meaning.*`;
+  }
+  demo += tr ? `\n\nBağlamın büyüklüğü yaklaşık ${tokens.toLocaleString('tr-TR')} token.` : `\n\nThe context is about ${tokens.toLocaleString('en-US')} tokens.`;
+  if (fileTokens) demo += tr ? `\n\n*Dosyaların token tahmini kaba bir hesap; PDF’lerde sayfa başına yaklaşık 1.500–3.000 token tutar.*` : `\n\n*The token estimate for files is rough; PDFs take about 1,500–3,000 tokens per page.*`;
+  return { system, relSystem, demo, included, chain, contextFiles };
+}
+
+// ---------- Başka dallardan ilgili parçalar ----------
+const STOP = new Set('does did what when where will about some more most very much really please tell give make the and for with that this what how why but are was were you your from have has can could would should about into then than also just like which there their them they our its not yes dont bir bu şu ve ile için gibi daha çok mi mı mu mü ne nasıl neden ama veya ya da de da ki olan olarak kadar sonra önce bana beni sen ben biz siz onu ona bunu buna şimdi hangi bence acaba yani ise değil var yok'.split(' '));
+const words = (t: string) => t.toLocaleLowerCase(getLang() === 'tr' ? 'tr' : 'en').replace(/[’'`"“”«»]/g, ' ').split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3 && !STOP.has(w));
+const stem = (w: string) => w.slice(0, 5);
+export type Cand = { i: number; convId: string; title: string; text: string; snippet: string; score: number; at: string };
+export function relatedCandidates(convs: Conv[], conv: Conv, query: string): Cand[] {
+  const skip = new Set([conv.id, ...contextChain(convs, conv).map((c) => c.id)]);
+  const q = new Set(words(query).map(stem));
+  const out: Cand[] = [];
+  for (const c of convs) {
+    if (c.projectId !== conv.projectId || skip.has(c.id)) continue;
+    const titleHit = words(c.title).some((w) => q.has(stem(w)));
+    const ms = c.messages.filter(done);
+    for (let i = 0; i < ms.length; i++) {
+      if (ms[i].role !== 'user') continue;
+      const a = ms[i + 1] && ms[i + 1].role === 'assistant' ? ms[i + 1] : null;
+      const text = `User: ${ms[i].text}${a ? `\nClaude: ${a.text}` : ''}`;
+      const ws = new Set(words(text).map(stem));
+      let score = titleHit ? 3 : 0; q.forEach((w) => { if (ws.has(w)) score += 1; });
+      out.push({ i: 0, convId: c.id, title: c.title, text: text.length > 1800 ? text.slice(0, 1800) + '…' : text, snippet: text.replace(/\s+/g, ' ').slice(0, 260), score, at: a?.at || ms[i].at });
+    }
+  }
+  out.sort((x, y) => y.score - x.score || y.at.localeCompare(x.at));
+  return out.slice(0, 40).map((c, i) => ({ ...c, i: i + 1 }));
+}
+export function groupRelated(parts: { convId: string; title: string }[]): Related[] {
+  const m = new Map<string, Related>();
+  for (const p of parts) { const r = m.get(p.convId) || { convId: p.convId, title: p.title, n: 0 }; r.n++; m.set(p.convId, r); }
+  return [...m.values()];
+}
+
+// ---------- Örnek proje ----------
+type S = [string, string | null, string, number, number, [string, string][]];
+export function sampleProject(): { project: Project; convs: Conv[] } {
+  const project = { id: uid(), name: L('Örnek: Şiir Kitabı', 'Example: Poetry Book') };
+  const B = '#2B66A3', R = '#A94E2A', N = '#27705A', O = '#80600F', K = '#17211F';
+  const specTr: S[] = [
+    ['Şiir Kitabı', null, K, 520, 330, [
+      ['u', 'Bir şiir kitabı yazmak istiyorum. Bir karakterin kişilik evrelerini anlatan, hikâye gibi okunan bir kitap olsun.'],
+      ['a', 'Güzel bir çerçeve. Her evreyi bir bölüm gibi düşünebilirsin. Beslenebileceğin dört damar öneririm: **mitoloji**, **ölüm metaforları**, **insan doğası** ve **şiir teknikleri**. Hangisinden başlamak istersin?'],
+      ['u', 'Ölüm ve dönüşüm temaları ağır bassın istiyorum.'],
+      ['a', 'O zaman ölüm metaforları ana omurga olur; mitoloji de ona imge sağlar. Her evrenin sonunda karakterin bir yanı “ölür”, bir sonraki evrede başka biri olarak döner.'],
+    ]],
+    ['Yunan Mitolojisi', 'Şiir Kitabı', B, 280, 150, [
+      ['u', 'Yunan mitolojisinden hangi figürler bu kitaba uyar?'],
+      ['a', 'Ölüm ve dönüşüm için üç güçlü isim: **Hades** (yeraltının sessiz ev sahibi), **Sisifos** (sonsuz tekrar) ve **Persephone** (iki dünya arasında gidip gelen).'],
+    ]],
+    ['Hades', 'Yunan Mitolojisi', B, 90, 60, [
+      ['u', 'Hades’i kötü biri değil de yorgun bir ev sahibi gibi düşünsem?'],
+      ['a', 'Mitlerde Hades can almaz, gelenleri ağırlar. Karakterin ölümden korktuğu bölümde onu tehdit değil, herkes gittikten sonra ışığı açık bırakan biri olarak yazabilirsin.'],
+    ]],
+    ['Sisifos', 'Yunan Mitolojisi', B, 110, 260, [
+      ['u', 'Sisifos’u karakterin hangi evresine koyabilirim?'],
+      ['a', 'Rutinin içinde boğulduğu evreye. Taşı her sabah yeniden itmek, ama bir gün itmenin kendisinden anlam çıkarmak: Camus’nün “mutlu Sisifos” okuması burada işine yarar.'],
+    ]],
+    ['Ölüm Metaforları', 'Şiir Kitabı', R, 790, 150, [
+      ['u', 'Farklı kültürlerden ölüm metaforları istiyorum.'],
+      ['a', 'İki zıt kutup öneririm: **İskandinav mitolojisi**, ölümün nasıl öldüğüne göre gidilen yerler; **Sufizm** ise yaşarken benliğin ölmesi, yani fenâ.'],
+    ]],
+    ['İskandinav Mitolojisi', 'Ölüm Metaforları', R, 1010, 50, [
+      ['u', 'Ölüm tek bir yer mi bu mitolojide?'],
+      ['a', 'Hayır. Savaşta ölenlerin bir kısmı Valhalla’ya gider. Hastalıktan ya da yaşlılıktan ölenler Hel’in yanına iner. Hel hem yerin hem de hükümdarının adıdır; yarısı canlı, yarısı ölü görünür.'],
+    ]],
+    ['Hel', 'İskandinav Mitolojisi', R, 1210, 130, [
+      ['u', 'Hel’in yarı canlı yarı ölü görünüşünü bir imgeye çevir.'],
+      ['a', 'Yüzünün bir yarısında hâlâ kan dolaşıyor, öbür yarısı ayna gibi soğuk: karakter aynaya baktığında hangi yarısıyla baktığını seçemiyor.'],
+    ]],
+    ['Sufizm', 'Ölüm Metaforları', R, 1030, 300, [
+      ['u', 'Fenâ ile ölüm aynı şey mi?'],
+      ['a', 'Değil. Ölüm bedenin sonudur; fenâ ise kişi yaşarken benliğin çözülmesidir. Kitabındaki karakter için bu, ölmeden bir şeyini geride bırakmak anlamına gelebilir.'],
+    ]],
+    ['İnsan Doğası', 'Şiir Kitabı', N, 300, 520, [
+      ['u', 'Karakterin kusurlarını hangi başlıklar altında düşünebilirim?'],
+      ['a', 'İki başlık iyi çalışır: **kibir**, yani kendini merkeze koymak, ve **yalnızlık**, yani o merkezde tek başına kalmak. Biri öbürünü doğurur.'],
+    ]],
+    ['Şiir Teknikleri', 'Şiir Kitabı', O, 760, 520, [
+      ['u', 'Bölümler arasında biçim de değişsin istiyorum.'],
+      ['a', 'Erken evreler için **aruz** gibi katı ölçüler, karakter çözüldükçe serbest ve lirik dizeler. Biçim, içeriğin dönüşümünü okurun kulağına da taşır.'],
+    ]],
+  ];
+  const specEn: S[] = [
+    ['Poetry Book', null, K, 520, 330, [
+      ['u', 'I want to write a poetry book. It should read like a story, following the phases of one character’s personality.'],
+      ['a', 'That’s a strong frame. You can treat each phase as a chapter. I’d suggest four veins to draw from: **mythology**, **death metaphors**, **human nature** and **poetic technique**. Which one would you like to start with?'],
+      ['u', 'I want death and transformation to be the heaviest themes.'],
+      ['a', 'Then death metaphors become the backbone, and mythology feeds it images. At the end of each phase a part of the character “dies” and returns as someone else in the next.'],
+    ]],
+    ['Greek Mythology', 'Poetry Book', B, 280, 150, [
+      ['u', 'Which figures from Greek mythology fit this book?'],
+      ['a', 'Three strong names for death and transformation: **Hades** (the quiet host of the underworld), **Sisyphus** (endless repetition) and **Persephone** (moving back and forth between two worlds).'],
+    ]],
+    ['Hades', 'Greek Mythology', B, 90, 60, [
+      ['u', 'What if I write Hades not as a villain but as a tired host?'],
+      ['a', 'In the myths Hades doesn’t take lives; he receives those who arrive. In the chapter where the character fears death, you can write him not as a threat but as someone who leaves the light on after everyone has gone.'],
+    ]],
+    ['Sisyphus', 'Greek Mythology', B, 110, 260, [
+      ['u', 'Which phase of the character could Sisyphus belong to?'],
+      ['a', 'The phase where the character is drowning in routine. Pushing the stone again every morning, until one day the pushing itself becomes the meaning: Camus’s “happy Sisyphus” reading is useful here.'],
+    ]],
+    ['Death Metaphors', 'Poetry Book', R, 790, 150, [
+      ['u', 'I want death metaphors from different cultures.'],
+      ['a', 'I’d suggest two opposite poles: **Norse mythology**, where where you go depends on how you died, and **Sufism**, where the self dies while you are still alive, which is called fanā.'],
+    ]],
+    ['Norse Mythology', 'Death Metaphors', R, 1010, 50, [
+      ['u', 'Is death a single place in this mythology?'],
+      ['a', 'No. Some of those who die in battle go to Valhalla. Those who die of illness or old age go down to Hel. Hel is the name of both the place and its ruler; she looks half alive and half dead.'],
+    ]],
+    ['Hel', 'Norse Mythology', R, 1210, 130, [
+      ['u', 'Turn Hel’s half-alive, half-dead look into an image.'],
+      ['a', 'Blood still moves through one half of her face; the other half is cold as a mirror: when the character looks in the mirror, they can’t choose which half they are looking with.'],
+    ]],
+    ['Sufism', 'Death Metaphors', R, 1030, 300, [
+      ['u', 'Is fanā the same thing as death?'],
+      ['a', 'No. Death is the end of the body; fanā is the self dissolving while the person is still alive. For your character, it could mean leaving a part of themselves behind without dying.'],
+    ]],
+    ['Human Nature', 'Poetry Book', N, 300, 520, [
+      ['u', 'Under which headings could I think about the character’s flaws?'],
+      ['a', 'Two headings work well: **pride**, putting yourself at the center, and **loneliness**, being left alone at that center. One gives birth to the other.'],
+    ]],
+    ['Poetic Technique', 'Poetry Book', O, 760, 520, [
+      ['u', 'I want the form to change between chapters too.'],
+      ['a', 'Strict meters for the early phases, free and lyrical lines as the character comes apart. The form carries the content’s transformation to the reader’s ear as well.'],
+    ]],
+  ];
+  const spec = getLang() === 'tr' ? specTr : specEn;
+  const ids: Record<string, string> = {}; const lastMsg: Record<string, string> = {};
+  const convs: Conv[] = spec.map(([title, parent, color, x, y, msgs]) => {
+    const id = uid(); ids[title] = id;
+    const messages: Msg[] = msgs.map(([r, t]) => ({ id: uid(), role: r === 'u' ? 'user' : 'assistant', text: t, at: now() }));
+    lastMsg[title] = messages[messages.length - 1].id;
+    return { id, projectId: project.id, title, color, x, y, createdAt: now(), updatedAt: now(), messages, parentId: null, branchMsgId: null };
+  });
+  spec.forEach(([title, parent], i) => { if (parent) { convs[i].parentId = ids[parent]; convs[i].branchMsgId = lastMsg[parent]; } });
+  return { project, convs };
+}
+
+// ---------- Dışa aktarma ----------
+const stamp = (iso: string) => { try { return new Date(iso).toLocaleString(getLang() === 'tr' ? 'tr-TR' : 'en-GB'); } catch { return iso; } };
+function msgsMd(c: Conv, level = '###') {
+  const out: string[] = [];
+  for (const x of c.messages) {
+    if (x.streaming || (!x.text.trim() && !x.attachments?.length)) continue;
+    const who = x.role === 'user' ? L('Sen', 'You') : 'Claude';
+    out.push(level ? `${level} ${who}  ·  ${stamp(x.at)}` : `**${who}**  ·  ${stamp(x.at)}`, '');
+    if (x.attachments?.length) out.push(...x.attachments.map((a) => `> ${L('Ek', 'Attachment')}: ${a.name}`), '');
+    out.push(x.text, '');
+  }
+  return out.join('\n');
+}
+export function exportConversation(projectName: string, conv: Conv, convs: Conv[]) {
+  const chain = contextChain(convs, conv);
+  const lines = [`# ${conv.title}`, '', `${L('Proje', 'Project')}: ${projectName}  `, `${L('Yol', 'Path')}: ${[...chain.map((a) => a.title), conv.title].join(' → ')}  `, `${L('Dışa aktarıldı', 'Exported')}: ${stamp(now())}`, ''];
+  if (chain.length) {
+    lines.push(L('## Bağlam: üst konuşmalar', '## Context: parent conversations'), '', L('_Bu dalın Claude’a gönderilen üst konuşmaları, olduğu gibi._', '_The parent conversations sent to Claude for this branch, as they are._'), '');
+    for (const a of chain) lines.push(`### ${a.title}${(conv.excluded || []).includes(a.id) ? L(' (bu dala dahil edilmiyor)', ' (not included in this branch)') : ''}`, '', msgsMd(a, '####'));
+  }
+  lines.push(`## ${conv.title}`, '', msgsMd(conv));
+  return lines.join('\n');
+}
+export function exportProject(projectName: string, convs: Conv[]) {
+  const ids = new Set(convs.map((c) => c.id));
+  const kids = (id: string | null) => convs.filter((c) => (id ? c.parentId === id : !c.parentId || !ids.has(c.parentId))).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const lines = [`# ${projectName}`, '', `${L('Dışa aktarıldı', 'Exported')}: ${stamp(now())}  `, `${convs.length} ${L('konuşma', 'conversations')}`, '', L('## İçindekiler', '## Contents'), ''];
+  const toc = (c: Conv, d: number) => { lines.push(`${'  '.repeat(d)}- ${c.title}${c.mergedFrom?.length ? L(' (birleşik)', ' (merged)') : ''}`); kids(c.id).forEach((k) => toc(k, d + 1)); };
+  kids(null).forEach((c) => toc(c, 0)); lines.push('');
+  const body = (c: Conv, d: number) => { lines.push(`${'#'.repeat(Math.min(6, d + 2))} ${c.title}`, ''); lines.push(msgsMd(c, '')); kids(c.id).forEach((k) => body(k, d + 1)); };
+  kids(null).forEach((c) => body(c, 0));
+  return lines.join('\n');
+}
+// Baloncuk özeti: son Claude cevabının ilk cümlesi (Markdown temizlenmiş)
+export function summaryOf(c: Conv) {
+  const a = [...c.messages].reverse().find((x) => x.role === 'assistant' && !x.streaming && x.text.trim());
+  if (!a) return c.messages.length ? '' : L('Henüz mesaj yok', 'No messages yet');
+  const t = a.text.replace(/[*#_`>]/g, '').replace(/\s+/g, ' ').trim();
+  return t.length > 150 ? t.slice(0, 148).replace(/\s+\S*$/, '') + '…' : t;
+}
+// Deneme modu için basit dal önerisi: son mesaj konuşmanın kelimeleriyle pek örtüşmüyorsa
+export function naiveSuggest(c: Conv, userText: string): string | null {
+  const ws = (t: string) => t.toLocaleLowerCase(getLang() === 'tr' ? 'tr' : 'en').replace(/[’'`"“”«»]/g, ' ').split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4 && !STOP.has(w));
+  const users = c.messages.filter((x) => x.role === 'user');
+  if (users.length < 2 || userText.length < 20) return null;
+  const before = new Set([...ws(c.title), ...users.slice(0, -1).flatMap((x) => ws(x.text))].map((w) => w.slice(0, 5)));
+  const cur = ws(userText); const fresh = cur.filter((w) => !before.has(w.slice(0, 5)));
+  if (cur.length < 3 || fresh.length / cur.length < 0.75) return null;
+  return fresh.slice(0, 3).map((w) => w[0].toLocaleUpperCase('tr') + w.slice(1)).join(' ');
+}

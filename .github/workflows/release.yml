@@ -1,0 +1,71 @@
+# Builds the Windows installer and publishes it as a GitHub release
+# whenever a version tag (for example v0.7.0) is pushed.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check that the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          V=$(node -p "require('./package.json').version")
+          test "v$V" = "${GITHUB_REF_NAME}" || { echo "Tag ${GITHUB_REF_NAME} but package.json says $V"; exit 1; }
+          grep -q "!define VER \"$V\"" build/installer.nsi || { echo "installer.nsi version differs"; exit 1; }
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the app
+        run: |
+          npx vite build
+          npx electron-builder --win --x64 --dir
+
+      - name: Build the installer
+        shell: bash
+        run: |
+          choco install nsis -y --no-progress || true
+          "/c/Program Files (x86)/NSIS/makensis.exe" -V2 build/installer.nsi
+          ls -la release
+
+      - name: Write release notes
+        shell: bash
+        run: |
+          V=$(node -p "require('./package.json').version")
+          awk -v h="## v$V" '$0==h{f=1;next} /^## v/{f=0} f' CHANGELOG.md > notes.md
+          {
+            echo
+            echo "**Install:** download \`Humanoid-Setup-$V.exe\` below and double-click it. If you already have Humanoid, it updates itself."
+            echo
+            echo "<details><summary>Full history</summary>"
+            echo
+            sed '1,/^## v/{/^## v/!d}' CHANGELOG.md
+            echo
+            echo "</details>"
+          } >> notes.md
+          echo "VER=$V" >> "$GITHUB_ENV"
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VER }}
+          name: Humanoid ${{ env.VER }}
+          body_path: notes.md
+          files: release/Humanoid-Setup-*.exe
+          make_latest: true

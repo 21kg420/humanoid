@@ -29,3 +29,20 @@ Humanoid talks to Claude through your own API key from the [Claude Console](http
 ## Privacy
 
 Conversations and files are stored only on your computer, in the `Documents\Humanoid` folder. The API key is stored with Windows encryption. The app only connects to the Claude API (when you send a message) and to GitHub to check for updates.
+
+## Version history
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in every version.
+
+## Building from source
+
+Requires Node.js 22 on Windows and [NSIS](https://nsis.sourceforge.io).
+
+```
+npm ci
+npx vite build
+npx electron-builder --win --x64 --dir
+makensis build/installer.nsi
+```
+
+The installer ends up in `release/`. Pushing a tag such as `v0.7.1` makes GitHub Actions build it and publish it as a release automatically.

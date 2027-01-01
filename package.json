@@ -1,0 +1,70 @@
+{
+  "name": "humanoid",
+  "version": "0.7.0",
+  "description": "Yapay zekâ sohbetleri için sonsuz kanvas",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "build": "vite build",
+    "dist": "vite build && electron-builder --win --x64"
+  },
+  "author": "Kaan Güryuva",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "@xyflow/react": "^13.1.0",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "jszip": "^3.10.2",
+    "mammoth": "^1.13.1",
+    "xlsx": "^0.18.5"
+  },
+  "productName": "Humanoid",
+  "build": {
+    "appId": "com.kaan.humanoid",
+    "productName": "Humanoid",
+    "files": [
+      "dist/**",
+      "electron/**",
+      "build/icon.png",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Humanoid",
+      "artifactName": "Humanoid-Kurulum-${version}.${ext}",
+      "language": "1055",
+      "installerLanguages": [
+        "tr_TR"
+      ]
+    }
+  }
+}
