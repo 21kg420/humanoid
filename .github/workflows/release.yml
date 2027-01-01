@@ -1,9 +1,12 @@
 # Builds the Windows installer and publishes it as a GitHub release
-# whenever a version tag (for example v0.7.0) is pushed.
+# whenever the version in package.json changes on main (or a v* tag is pushed).
+# If a release for that version already exists, nothing is built.
 name: Release
 
 on:
   push:
+    branches: [main]
+    paths: ['package.json', '.github/workflows/release.yml']
     tags: ['v*']
   workflow_dispatch:
 
@@ -16,7 +19,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Skip if this version is already released
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          if gh release view "v$V" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "v$V already released"; echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
+
       - uses: actions/setup-node@v4
+        if: steps.check.outputs.skip != 'true'
         with:
           node-version: 22
           cache: npm
@@ -30,14 +43,17 @@ jobs:
           grep -q "!define VER \"$V\"" build/installer.nsi || { echo "installer.nsi version differs"; exit 1; }
 
       - name: Install dependencies
+        if: steps.check.outputs.skip != 'true'
         run: npm ci
 
       - name: Build the app
+        if: steps.check.outputs.skip != 'true'
         run: |
           npx vite build
           npx electron-builder --win --x64 --dir
 
       - name: Build the installer
+        if: steps.check.outputs.skip != 'true'
         shell: bash
         run: |
           choco install nsis -y --no-progress || true
@@ -45,6 +61,7 @@ jobs:
           ls -la release
 
       - name: Write release notes
+        if: steps.check.outputs.skip != 'true'
         shell: bash
         run: |
           V=$(node -p "require('./package.json').version")
@@ -62,10 +79,12 @@ jobs:
           echo "VER=$V" >> "$GITHUB_ENV"
 
       - name: Publish the release
+        if: steps.check.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VER }}
           name: Humanoid ${{ env.VER }}
           body_path: notes.md
           files: release/Humanoid-Setup-*.exe
+          target_commitish: ${{ github.sha }}
           make_latest: true

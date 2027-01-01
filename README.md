@@ -45,4 +45,4 @@ npx electron-builder --win --x64 --dir
 makensis build/installer.nsi
 ```
 
-The installer ends up in `release/`. Pushing a tag such as `v0.7.1` makes GitHub Actions build it and publish it as a release automatically.
+The installer ends up in `release/`. When the version in `package.json` (and `build/installer.nsi`) is raised and pushed to `main`, GitHub Actions builds the installer and publishes it as a release automatically.
