@@ -1,6 +1,6 @@
 import type { Att, ApiMsg } from './api';
 import { L, getLang } from './i18n';
-export type Msg = { id: string; role: 'user' | 'assistant'; text: string; at: string; streaming?: boolean; error?: string; related?: { convId: string; title: string; n: number }[]; attachments?: Att[]; suggest?: { title: string; dismissed?: boolean } };
+export type Msg = { id: string; role: 'user' | 'assistant'; text: string; at: string; streaming?: boolean; error?: string; related?: { convId: string; title: string; n: number }[]; created?: { convId: string; title: string }[]; attachments?: Att[]; suggest?: { title: string; dismissed?: boolean } };
 export type Conv = {
   id: string; projectId: string; title: string; color: string; x: number; y: number; createdAt: string; updatedAt: string; messages: Msg[];
   parentId?: string | null;    // hangi konuşmadan dallandı
@@ -75,12 +75,51 @@ export function toApiMessages(msgs: Msg[]) {
 const done = (m: Msg) => !m.streaming && (!!m.text.trim() || !!m.attachments?.length);
 
 // Tam detay bağlam: dahil edilen her üst konuşmanın bütün mesajları, olduğu gibi.
+// Yeni dal baloncuğu için boş bir yer bulur: üst baloncuğun çevresinde, diğerlerine çarpmadan
+export function freeSpot(parent: { x: number; y: number }, others: { x: number; y: number }[], start = 0) {
+  for (const r of [230, 320, 420, 540]) {
+    for (let k = 0; k < 12; k++) {
+      const ang = ((-60 + (start + k) * 30) % 360) * Math.PI / 180;
+      const x = Math.round(parent.x + Math.cos(ang) * r), y = Math.round(parent.y + Math.sin(ang) * r);
+      if (others.every((o) => Math.hypot(o.x - x, o.y - y) > 175)) return { x, y };
+    }
+  }
+  const ang = (-60 + start * 50) * Math.PI / 180;
+  return { x: Math.round(parent.x + Math.cos(ang) * 600), y: Math.round(parent.y + Math.sin(ang) * 600) };
+}
+
+// ---------- Yapay zekânın dal açması ----------
+// Model, cevabının sonuna bu biçimde bir blok yazınca uygulama dalları kendisi oluşturur.
+export const BRANCH_FENCE = 'humanoid-branches';
+function branchToolText(children: string[]) {
+  return `\n\nYou CAN create branches (new conversation bubbles) on the user's canvas. Do it whenever the user asks you to open, create or split into branches or subtopics, or clearly wants that. Never say you can't create branches and never ask the user to create them by hand. To create them, write your normal short reply first, then at the very end add exactly one fenced code block with the language tag ${BRANCH_FENCE} containing a JSON array. Each item: {"title": short branch title (max 5 words), "parent": optional title of another item in the same array to nest under it (omit to place it directly under this conversation), "note": optional Markdown text that becomes the branch's first message from you (starting notes, the plan for that branch, or material the user gave for it)}. The app hides the block and creates the branches; each branch automatically sees this whole conversation, so don't repeat it in notes. Do not create branches unless the user wants them.` +
+    (children.length ? ` Branches that already exist under this conversation: ${children.join(', ')}. Don't create duplicates of these.` : '') +
+    `\nExample:\n\`\`\`${BRANCH_FENCE}\n[{"title": "Imagery", "note": "Starting map: ..."}, {"title": "Water images", "parent": "Imagery"}]\n\`\`\``;
+}
+export type BranchSpec = { title: string; parent?: string; note?: string };
+const FENCE_RE = new RegExp('```' + BRANCH_FENCE + '\\s*([\\s\\S]*?)(```|$)');
+// Cevaptaki dal bloğunu ayıklar: { text: blok çıkarılmış cevap, specs }
+export function extractBranches(text: string): { text: string; specs: BranchSpec[] } {
+  const m = text.match(FENCE_RE);
+  if (!m) return { text, specs: [] };
+  let specs: BranchSpec[] = [];
+  try {
+    const raw = JSON.parse(m[1].trim());
+    const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.branches) ? raw.branches : [];
+    specs = arr.filter((b: any) => b && typeof b.title === 'string' && b.title.trim()).slice(0, 12)
+      .map((b: any) => ({ title: String(b.title).trim().slice(0, 60), parent: typeof b.parent === 'string' ? b.parent.trim() : undefined, note: typeof b.note === 'string' ? b.note : undefined }));
+  } catch { specs = []; }
+  return { text: text.replace(m[0], '').replace(/\s+$/, ''), specs };
+}
+// Akış sırasında gösterirken yarım kalmış bloğu da gizler
+export const hideBranchBlock = (t: string) => t.replace(FENCE_RE, '').replace(/```[a-z-]*$/, '').replace(/\s+$/, '');
+
 export type RelPart = { convId: string; title: string; text: string };
 export function buildContext(projectName: string, conv: Conv, convs: Conv[], pendingUserText: string, related: RelPart[] = []) {
   const chain = contextChain(convs, conv);
   const excluded = new Set(conv.excluded || []);
   const included = chain.filter((a) => !excluded.has(a.id));
-  let system = `You are the assistant inside a thinking app called Humanoid. The user organizes conversations as bubbles on an infinite canvas and splits ideas into branches. Project name: "${projectName}". This conversation's title: "${conv.title}". Always reply in the language the user writes in.`;
+  let system = `You are the assistant inside a thinking app called Humanoid. The user organizes conversations as bubbles on an infinite canvas and splits ideas into branches. Project name: "${projectName}". This conversation's title: "${conv.title}". Always reply in the language the user writes in.` + branchToolText(convs.filter((k) => k.parentId === conv.id).map((k) => k.title));
   if (chain.length) {
     system += conv.mergedFrom?.length ? `\n\nThis conversation was started by merging these conversations: ${conv.mergedFrom.map((id) => convs.find((k) => k.id === id)?.title).filter(Boolean).join(' + ')}. Bring together what was built up in all of them.` : '';
     system += `\n\nThis conversation is a branch of a thought tree. Path: ${[...chain.map((a) => a.title), conv.title].join(' → ')}. The full text of the parent conversations is below; the user doesn't need to repeat it. Use this information but stay focused on this branch's own topic.`;

@@ -4,6 +4,7 @@ import { COLORS, Conv, paint, Win } from './model';
 import { api, Att } from './api';
 import { L, pct } from './i18n';
 import { useVoice, MicButton, VoiceBar } from './Voice';
+import { hideBranchBlock } from './model';
 
 type Props = {
   conv: Conv; win: Win; demo: boolean;
@@ -54,7 +55,8 @@ export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose,
   useEffect(() => setTitle(conv.title), [conv.title]);
   useLayoutEffect(() => { const el = list.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [conv.messages.length, lastText]);
 
-  const drag = (e: React.PointerEvent, mode: 'move' | 'size') => {
+  // mode: 'move' ya da kenar/köşe: n, s, e, w, ne, nw, se, sw
+  const drag = (e: React.PointerEvent, mode: string) => {
     if (e.button !== 0) return;
     const tgt = e.target as HTMLElement;
     if (mode === 'move' && tgt.closest('button,select,.menu')) return;
@@ -68,14 +70,28 @@ export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose,
     const mv = (ev: PointerEvent) => {
       const dx = ev.clientX - sx, dy = ev.clientY - sy;
       if (!begun) { if (Math.hypot(dx, dy) < 5) return; begun = true; (tgt as HTMLInputElement).blur(); window.getSelection()?.removeAllRanges(); }
+      const MINW = 340, MINH = 300;
+      // Kenardan boyutlandırma: sol/üst kenarda konum da kayar, karşı kenar yerinde kalır
+      const resize = (x: number, y: number, w: number, h: number, ddx: number, ddy: number) => {
+        let nx = x, ny = y, nw = w, nh = h;
+        if (mode.includes('e')) nw = Math.max(MINW, w + ddx);
+        if (mode.includes('s')) nh = Math.max(MINH, h + ddy);
+        if (mode.includes('w')) { nw = Math.max(MINW, w - ddx); nx = x + (w - nw); }
+        if (mode.includes('n')) { nh = Math.max(MINH, h - ddy); ny = y + (h - nh); }
+        return { nx, ny, nw, nh };
+      };
       if (pinned) {
         // kanvastaki pencere: hareket yakınlaştırmaya göre ölçeklenir
         if (mode === 'move') onPatch({ fx: (start.fx || 0) + dx / zoom, fy: (start.fy || 0) + dy / zoom });
-        else onPatch({ fw: Math.max(340, (start.fw || start.w) + dx / zoom), fh: Math.max(300, (start.fh || start.h) + dy / zoom) });
+        else { const r = resize(start.fx || 0, start.fy || 0, start.fw || start.w, start.fh || start.h, dx / zoom, dy / zoom); onPatch({ fx: r.nx, fy: r.ny, fw: r.nw, fh: r.nh }); }
         return;
       }
       if (mode === 'move') onPatch({ x: Math.min(Math.max(start.x + dx, -start.w + 120), parent.width - 120), y: Math.min(Math.max(start.y + dy, 0), parent.height - 48) });
-      else onPatch({ w: Math.max(340, start.w + dx), h: Math.max(300, start.h + dy) });
+      else {
+        const r = resize(start.x, start.y, start.w, start.h, dx, dy);
+        if (r.ny < 0) { r.nh += r.ny; r.ny = 0; }
+        onPatch({ x: r.nx, y: r.ny, w: r.nw, h: Math.max(MINH, r.nh) });
+      }
     };
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
@@ -137,11 +153,14 @@ export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose,
         {!conv.messages.length && <div className="empty-chat">{L('Bu konuşma boş. Aşağıya ilk mesajını yaz.', 'This conversation is empty. Write your first message below.')}{demo && <><br /><span className="muted">{L('Deneme modundasın: cevaplar sahte ve ücretsiz.', 'You are in demo mode: replies are fake and free.')}</span></>}</div>}
         {conv.messages.map((m) => (
           <div key={m.id} className={'msg ' + m.role}>
+            {m.created && m.created.length > 0 && (
+              <div className="related created">{L('Dallar açıldı:', 'Branches created:')} {m.created.map((r, i) => <span key={r.convId}>{i > 0 && ', '}<button className="link" onClick={() => onOpenConv(r.convId)}>{r.title}</button></span>)}</div>
+            )}
             {m.related && m.related.length > 0 && (
               <div className="related">{L('Başka dallardan eklendi:', 'Added from other branches:')} {m.related.map((r, i) => <span key={r.convId}>{i > 0 && ', '}<button className="link" onClick={() => onOpenConv(r.convId)}>{r.title}</button> ({r.n})</span>)}</div>
             )}
             {m.attachments && m.attachments.length > 0 && <AttList atts={m.attachments} />}
-            {m.role === 'user' ? (m.text ? <div className="bubble-text">{m.text}</div> : null) : <Markdown text={m.text || (m.streaming ? '…' : '')} />}
+            {m.role === 'user' ? (m.text ? <div className="bubble-text">{m.text}</div> : null) : <Markdown text={(m.streaming ? hideBranchBlock(m.text) : m.text) || (m.streaming ? '…' : '')} />}
             {m.error && <div className="err" role="alert">{m.error} {m === last && <button className="link" onClick={onRetry}>{L('Tekrar dene', 'Retry')}</button>}</div>}
             {m.suggest && !m.suggest.dismissed && !m.streaming && (() => { const u = [...conv.messages.slice(0, conv.messages.indexOf(m))].reverse().find((x) => x.role === 'user'); return (
               <div className="suggest" role="note">
@@ -175,7 +194,8 @@ export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose,
           onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }} />
         {busy ? <button onClick={onStop}>{L('Durdur', 'Stop')}</button> : <button className="primary" disabled={!draft.trim() && !pending.length} onClick={submit}>{L('Gönder', 'Send')}</button>}
       </footer>
-      <div className="grip" aria-hidden="true" onPointerDown={(e) => drag(e, 'size')} />
+      {['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map((m) => <div key={m} className={'rz rz-' + m} aria-hidden="true" onPointerDown={(e) => drag(e, m)} />)}
+      <div className="grip" aria-hidden="true" onPointerDown={(e) => drag(e, 'se')} />
       {dragOver && <div className="dropzone" aria-hidden="true">{L('Dosyaları buraya bırak', 'Drop files here')}</div>}
     </section>
   );

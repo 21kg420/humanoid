@@ -202,3 +202,14 @@ hr { border:0; border-top:1px solid var(--line); margin:4px 0; width:100%; }
 .voicebar .spin { width:14px; height:14px; border-radius:50%; border:2px solid var(--line); border-top-color:var(--ink); animation:spin .8s linear infinite; flex:none; }
 @keyframes spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .chatwin footer .mic.on, .voicebar .spin { animation:none; } }
+
+/* Pencereyi kenar ve köşelerden boyutlandırma */
+.chatwin .rz { position:absolute; z-index:3; }
+.chatwin .rz-n, .chatwin .rz-s { left:10px; right:10px; height:7px; cursor:ns-resize; }
+.chatwin .rz-n { top:-3px; } .chatwin .rz-s { bottom:-3px; }
+.chatwin .rz-e, .chatwin .rz-w { top:10px; bottom:10px; width:7px; cursor:ew-resize; }
+.chatwin .rz-e { right:-3px; } .chatwin .rz-w { left:-3px; }
+.chatwin .rz-ne, .chatwin .rz-nw, .chatwin .rz-se, .chatwin .rz-sw { width:14px; height:14px; }
+.chatwin .rz-ne { top:-4px; right:-4px; cursor:nesw-resize; } .chatwin .rz-sw { bottom:-4px; left:-4px; cursor:nesw-resize; }
+.chatwin .rz-nw { top:-4px; left:-4px; cursor:nwse-resize; } .chatwin .rz-se { bottom:-4px; right:-4px; cursor:nwse-resize; }
+.chatwin .grip { z-index:4; }

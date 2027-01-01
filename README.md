@@ -29,7 +29,7 @@ A ChatGPT or Claude subscription doesn't include API access; API use is billed s
 ## Features
 
 - Infinite canvas with draggable conversation bubbles and several chat windows open at once
-- Branch from any message; a new branch sees every message of its parent conversations
+- Branch from any message, or ask the AI to create branches for you; a new branch sees every message of its parent conversations
 - Branches notice each other, and conversations can be merged
 - A NotebookLM-style mind map that expands, collapses and can be rearranged by dragging
 - Attach PDF, image, Word, PowerPoint, Excel and text files

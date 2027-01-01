@@ -5,7 +5,7 @@ import MindMap from './MindMap';
 import Settings from './Settings';
 import { Ask, Confirm } from './Modal';
 import { api, Att, Settings as S } from './api';
-import { buildContext, COLORS, paint, exportConversation, exportProject, summaryOf, naiveSuggest, contextChain, Conv, Data, defaultTitle, isDefaultTitle, descendants, freshData, groupRelated, now, relatedCandidates, RelPart, sampleProject, toApiMessages, uid, Win } from './model';
+import { freeSpot, extractBranches, BranchSpec, buildContext, COLORS, paint, exportConversation, exportProject, summaryOf, naiveSuggest, contextChain, Conv, Data, defaultTitle, isDefaultTitle, descendants, freshData, groupRelated, now, relatedCandidates, RelPart, sampleProject, toApiMessages, uid, Win } from './model';
 import MergeDialog from './MergeDialog';
 import ThoughtPool, { Warp } from './ThoughtPool';
 import { useUpdates, UpdateBar } from './Update';
@@ -94,7 +94,7 @@ function Workspace() {
   useEffect(() => {
     const setMsg = (id: string, fn: (m: any) => any) => update((d) => ({ ...d, convs: d.convs.map((c) => (c.messages.some((m) => m.id === id) ? { ...c, updatedAt: now(), messages: c.messages.map((m) => (m.id === id ? fn(m) : m)) } : c)) }));
     const a = api.on('chat:delta', (p) => setMsg(p.id, (m) => ({ ...m, text: m.text + p.text })));
-    const b = api.on('chat:done', (p) => { setMsg(p.id, (m) => ({ ...m, streaming: false })); if (!p.demo) api.getSettings().then(setSettings); if (!p.stopped) setTimeout(() => suggestFor(p.id, !!p.demo), 50); });
+    const b = api.on('chat:done', (p) => { setMsg(p.id, (m) => ({ ...m, streaming: false })); if (!p.demo) api.getSettings().then(setSettings); const made = applyBranches(p.id); if (!p.stopped && !made) setTimeout(() => suggestFor(p.id, !!p.demo), 50); });
     const c = api.on('chat:error', (p) => setMsg(p.id, (m) => ({ ...m, streaming: false, error: p.message })));
     return () => { a(); b(); c(); };
   }, [update]);
@@ -238,10 +238,54 @@ function Workspace() {
     const isRoot = !parent.parentId;
     const used = convs.filter((c) => !c.parentId).map((c) => c.color);
     const color = isRoot ? (COLORS.find((c) => !used.includes(c) && c !== parent.color) || COLORS[sibs % COLORS.length]) : parent.color;
-    const ang = (-60 + sibs * 50) * Math.PI / 180;
-    const c: Conv = { id: uid(), projectId: pid, title, color, x: Math.round(parent.x + Math.cos(ang) * 230), y: Math.round(parent.y + Math.sin(ang) * 230), createdAt: now(), updatedAt: now(), messages: [], parentId, branchMsgId: msgId, excluded: [] };
+    const spot = freeSpot(parent, convs, sibs);
+    const c: Conv = { id: uid(), projectId: pid, title, color, x: spot.x, y: spot.y, createdAt: now(), updatedAt: now(), messages: [], parentId, branchMsgId: msgId, excluded: [] };
     update((d) => ({ ...d, convs: [...d.convs, c], mapCollapsed: { ...(d.mapCollapsed || {}), [pid]: (d.mapCollapsed?.[pid] || []).filter((x) => x !== parentId) } }));
     setTimeout(() => openWin(c.id), 0);
+  };
+  // Yapay zekânın cevabındaki dal bloğunu okuyup dalları oluşturur
+  const applyBranches = (msgId: string) => {
+    let made = false;
+    const opened: string[] = [];
+    update((d) => {
+      const conv = d.convs.find((c) => c.messages.some((m) => m.id === msgId));
+      const msg = conv?.messages.find((m) => m.id === msgId);
+      if (!conv || !msg || msg.role !== 'assistant') return d;
+      const { text, specs } = extractBranches(msg.text);
+      if (text === msg.text) return d;
+      const created: { convId: string; title: string }[] = [];
+      const newConvs: Conv[] = [];
+      const byTitle = new Map<string, Conv>();
+      const all = () => [...d.convs, ...newConvs];
+      const place = (parent: Conv, c: Omit<Conv, 'x' | 'y' | 'color'>): Conv => {
+        const sibs = all().filter((k) => k.parentId === parent.id).length;
+        const isRoot = !parent.parentId;
+        const used = all().filter((k) => !k.parentId && k.projectId === parent.projectId).map((k) => k.color);
+        const color = isRoot ? (COLORS.find((x) => !used.includes(x) && x !== parent.color) || COLORS[sibs % COLORS.length]) : parent.color;
+        const spot = freeSpot(parent, all().filter((k) => k.projectId === parent.projectId), sibs);
+        return { ...c, color, ...spot } as Conv;
+      };
+      // Önce üst dalı olmayanlar, sonra iç içe olanlar (en fazla birkaç tur)
+      let rest = specs.slice();
+      for (let round = 0; round < 4 && rest.length; round++) {
+        const next: BranchSpec[] = [];
+        for (const sp of rest) {
+          const parent = sp.parent && sp.parent.toLocaleLowerCase() !== conv.title.toLocaleLowerCase() ? byTitle.get(sp.parent.toLocaleLowerCase()) : conv;
+          if (!parent) { if (round < 3) { next.push(sp); continue; } }
+          const par = parent || conv;
+          const noteMsg = sp.note && sp.note.trim() ? [{ id: uid(), role: 'assistant' as const, text: sp.note.trim(), at: now() }] : [];
+          const c = place(par, { id: uid(), projectId: conv.projectId, title: sp.title, createdAt: now(), updatedAt: now(), messages: noteMsg, parentId: par.id, branchMsgId: par.id === conv.id ? msgId : null, excluded: [] });
+          newConvs.push(c); byTitle.set(sp.title.toLocaleLowerCase(), c); created.push({ convId: c.id, title: c.title });
+        }
+        rest = next;
+      }
+      made = created.length > 0;
+      if (created[0]) opened.push(created[0].convId);
+      const pidOf = conv.projectId;
+      return { ...d, convs: [...d.convs.map((c) => (c.id === conv.id ? { ...c, messages: c.messages.map((m) => (m.id === msgId ? { ...m, text: text || m.text, created } : m)) } : c)), ...newConvs],
+        mapCollapsed: { ...(d.mapCollapsed || {}), [pidOf]: (d.mapCollapsed?.[pidOf] || []).filter((x) => x !== conv.id && !newConvs.some((n) => n.id === x)) } };
+    });
+    return made;
   };
   const pickFromMap = (id: string, additive = false) => {
     if (additive || multi.length) { toggleMulti(id); return; }

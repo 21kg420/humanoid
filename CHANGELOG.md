@@ -4,6 +4,16 @@ Everything that changed in Humanoid, newest first.
 
 Versions before 0.7.0 were built and tested privately before this repository existed, so only their descriptions are listed here; their installers are not published. The screenshots under each version were taken while that version was being tested. From 0.7.0 on, every version has its own installer on the [Releases](../../releases) page.
 
+## v0.9.1
+
+- **The AI can create branches.** Ask it in any conversation, for example "open a branch for this, with two sub-branches", and the bubbles appear on the canvas and in the mind map, each with its starting notes. A "Branches created" line in the reply links to them.
+- New branches, whether you open them or the AI does, are placed in free space instead of on top of other bubbles.
+- Chat windows can be resized from every edge and corner, not just the bottom-right corner.
+- The installer is now English only, and names with special characters display correctly.
+- Saving a server address for Ollama or another service now picks a model automatically.
+
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.9.1-ai-branches.png" alt="Branches created by the AI" title="Branches created by the AI" width="420">
+
 ## v0.9.0
 
 - **Voice messages.** Press the microphone button in a chat window, speak, and press it again: your words appear in the message box, so you can fix them before sending.
@@ -34,7 +44,7 @@ Versions before 0.7.0 were built and tested privately before this repository exi
 - The app is now in **English and Turkish**. English is the default; switch in Settings → Appearance → Language.
 - Error messages, demo-mode replies, Markdown exports and the example project follow the chosen language.
 - Claude still replies in whatever language you write in.
-- The installer follows the Windows language (English or Turkish).
+- The installer follows the Windows language (English or Turkish); from 0.9.1 it is English only.
 - The installer is now called `Humanoid-Setup-x.y.z.exe`, and the uninstaller `Uninstall.exe`.
 - Better branch suggestions in demo mode (common English words are ignored).
 - English README, and installers are now built and published automatically by GitHub.
