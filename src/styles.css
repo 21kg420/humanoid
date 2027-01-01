@@ -270,3 +270,14 @@ hr { border:0; border-top:1px solid var(--line); margin:4px 0; width:100%; }
 .wn-item button { flex:none; min-height:32px; font-size:13.5px; }
 .wn-foot { padding:10px 18px 14px; border-top:1px solid var(--line); }
 .check.sub { margin-left:28px; }
+.sw-dot { display:inline-block; width:10px; height:10px; border-radius:50%; vertical-align:middle; }
+.mm-head { flex-wrap:wrap; row-gap:6px; }
+.mm-head .icon.on { background:var(--panel); }
+.arrange-btn { position:absolute; right:20px; bottom:76px; z-index:5; display:flex; align-items:center; gap:8px; min-height:40px; background:var(--w); box-shadow:0 4px 14px var(--shadow); }
+.undo-bar { position:absolute; left:50%; transform:translateX(-50%); bottom:76px; z-index:6; display:flex; gap:12px; align-items:center; background:var(--ink); color:var(--onink); border-radius:12px; padding:8px 16px; box-shadow:0 6px 20px var(--shadow); }
+.undo-bar .link { color:var(--onink); }
+.stage.arranging .react-flow__node { transition:transform .6s ease; }
+@media (prefers-reduced-motion: reduce) { .stage.arranging .react-flow__node { transition:none; } }
+.brief { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:8px 12px; margin-bottom:10px; font-size:14px; line-height:1.5; }
+.brief summary { cursor:pointer; font-weight:700; font-size:13px; }
+.brief div { margin-top:6px; }

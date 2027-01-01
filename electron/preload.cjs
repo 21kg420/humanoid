@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('humanoid', {
   transcribe: (samples) => ipcRenderer.invoke('voice:transcribe', samples),
   importOpen: () => ipcRenderer.invoke('import:open'),
   split: (req) => ipcRenderer.invoke('ai:split', req),
+  brief: (req) => ipcRenderer.invoke('ai:brief', req),
   importGet: (ids) => ipcRenderer.invoke('import:get', ids),
   chooseFolder: () => ipcRenderer.invoke('folder:choose'),
   openFolder: () => ipcRenderer.invoke('folder:open'),

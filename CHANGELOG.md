@@ -4,6 +4,15 @@ Everything that changed in Humanoid, newest first.
 
 Versions before 0.7.0 were built and tested privately before this repository existed, so only their descriptions are listed here; their installers are not published. The screenshots under each version were taken while that version was being tested. From 0.7.0 on, every version has its own installer on the [Releases](../../releases) page.
 
+## v0.14.0
+
+- **Auto arrange the canvas.** The new "Auto arrange" button at the bottom right places every bubble by its branch structure: each tree around its root, sub-branches further out in their parent's direction, merged conversations next to their source. It animates, fits the view, and "Undo" puts everything back.
+- **Auto arrange the mind map.** "Auto arrange" in the mind map (it replaces "Reset layout") puts moved boxes back and reorders branches so that merged conversations sit next to the ones they come from, which cuts down crossing lines. The ⋈ button hides or shows merge lines.
+- **Short names and summaries.** When a conversation's name comes from its first message, it is replaced by a short 2–4 word name after the first reply. Every conversation gets a short "Summary" at the top of its window, refreshed as it grows. Imported conversations get them too. For existing ones, use "Shorten long names and add summaries" in the project menu, or "Short name and summary" in a conversation's ⋯ menu.
+- **Merging from a list.** ⋯ → "Merge with another conversation" now opens a searchable list instead of asking you to click a bubble, and merged conversations can be picked like any other.
+
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.14-auto-arrange.png" alt="Auto arranged canvas with a summary" title="Auto arranged canvas with a summary" width="420">
+
 ## v0.13.0
 
 - **The AI can merge conversations.** Ask for example "open a Minor improvements branch and merge the related conversations into it". The target conversation then knows the full text of every source, and dashed merge links appear on the canvas and in the mind map. The sources stay where they are. This works into an existing conversation too.

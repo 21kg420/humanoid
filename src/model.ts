@@ -3,6 +3,7 @@ import { L, getLang } from './i18n';
 export type Msg = { id: string; role: 'user' | 'assistant'; text: string; at: string; streaming?: boolean; error?: string; related?: { convId: string; title: string; n: number }[]; created?: { convId: string; title: string }[]; changed?: string[]; viaAsk?: boolean; attachments?: Att[]; suggest?: { title: string; dismissed?: boolean } };
 export type Conv = {
   id: string; projectId: string; title: string; color: string; x: number; y: number; createdAt: string; updatedAt: string; messages: Msg[];
+  brief?: string; briefAt?: number; autoTitle?: boolean; // yapay zekânın yazdığı kısa özet, o sıradaki mesaj sayısı, ad otomatik mi
   parentId?: string | null;    // hangi konuşmadan dallandı
   branchMsgId?: string | null; // üst konuşmanın hangi mesajından dallandı
   excluded?: string[];         // kullanıcının bu dala dahil etmediği üst konuşmalar
@@ -14,7 +15,7 @@ export type Project = { id: string; name: string };
 export type Data = {
   version: 1; projects: Project[]; activeProjectId: string; convs: Conv[]; windows: Win[];
   viewports: Record<string, { x: number; y: number; zoom: number }>;
-  mapCollapsed?: Record<string, string[]>; mapOpen?: boolean; mapWidth?: number; mapBox?: { x: number; y: number; w: number; h: number }; awareness?: boolean; suggestions?: boolean; autoUpdate?: boolean; mapOffsets?: Record<string, Record<string, { dx: number; dy: number }>>; theme?: 'light' | 'dark' | 'system'; sampleAdded?: boolean; tutorialDone?: boolean; seenVersion?: string; awarenessAll?: boolean;
+  mapCollapsed?: Record<string, string[]>; mapOpen?: boolean; mapWidth?: number; mapBox?: { x: number; y: number; w: number; h: number }; awareness?: boolean; suggestions?: boolean; autoUpdate?: boolean; mapOffsets?: Record<string, Record<string, { dx: number; dy: number }>>; theme?: 'light' | 'dark' | 'system'; sampleAdded?: boolean; tutorialDone?: boolean; seenVersion?: string; awarenessAll?: boolean; mapOrder?: Record<string, Record<string, number>>; mapHideMerges?: boolean;
 };
 
 export const COLORS = ['#2B66A3', '#A94E2A', '#27705A', '#80600F', '#6A4C93', '#17211F'];
@@ -437,4 +438,87 @@ export function naiveSegments(msgs: Msg[]): Segment[] {
     i = j - 6;
   }
   return out;
+}
+
+// ---------- Otomatik düzen ----------
+export const bubbleSize = (title: string) => Math.min(150, 96 + Math.round(title.length * 1.3));
+// Düzen için her konuşmanın "üstü": gerçek üst konuşma, yoksa birleşik konuşmanın ilk kaynağı
+function layoutParents(convs: Conv[]) {
+  const ids = new Set(convs.map((c) => c.id));
+  const par = new Map<string, string | null>();
+  for (const c of convs) par.set(c.id, c.parentId && ids.has(c.parentId) ? c.parentId : (c.mergedFrom || []).find((m) => ids.has(m) && m !== c.id) || null);
+  // Döngüleri kır (birleşmeler birbirini gösteriyorsa)
+  for (const c of convs) { const seen = new Set<string>([c.id]); let p = par.get(c.id); while (p) { if (seen.has(p)) { par.set(c.id, null); break; } seen.add(p); p = par.get(p) || null; } }
+  return par;
+}
+// Kanvas: her ağaç kendi kökünün çevresinde dairesel; alt dallar üst dalın açı diliminde dışarı doğru. Ağaçlar yan yana.
+export function arrangeCanvas(convs: Conv[]): Record<string, { x: number; y: number }> {
+  const par = layoutParents(convs);
+  const kids = new Map<string, Conv[]>();
+  for (const c of convs) { const p = par.get(c.id); if (p) { if (!kids.has(p)) kids.set(p, []); kids.get(p)!.push(c); } }
+  kids.forEach((l) => l.sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+  const roots = convs.filter((c) => !par.get(c.id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const leaves = new Map<string, number>();
+  const countLeaves = (c: Conv): number => { const k = kids.get(c.id) || []; const n = k.length ? k.reduce((s, x) => s + countLeaves(x), 0) : 1; leaves.set(c.id, n); return n; };
+  const out: Record<string, { x: number; y: number }> = {};
+  const trees: { pos: Map<string, { x: number; y: number }>; minX: number; maxX: number; minY: number; maxY: number }[] = [];
+  for (const root of roots) {
+    countLeaves(root);
+    // Her derinlikte kaç konuşma var: yarıçapı, baloncuklar sığacak kadar büyüt
+    const perDepth: number[] = [];
+    const walk = (c: Conv, d: number) => { perDepth[d] = (perDepth[d] || 0) + 1; (kids.get(c.id) || []).forEach((k) => walk(k, d + 1)); };
+    walk(root, 0);
+    const R: number[] = [0];
+    for (let d = 1; d < perDepth.length; d++) R[d] = Math.max(R[d - 1] + 250, (perDepth[d] * 185) / (2 * Math.PI), d === 1 ? 280 : 0);
+    const pos = new Map<string, { x: number; y: number }>();
+    const place = (c: Conv, d: number, a0: number, a1: number) => {
+      const a = (a0 + a1) / 2;
+      pos.set(c.id, d === 0 ? { x: 0, y: 0 } : { x: Math.cos(a) * R[d], y: Math.sin(a) * R[d] });
+      let s = a0; const total = leaves.get(c.id) || 1;
+      for (const k of kids.get(c.id) || []) { const w = ((a1 - a0) * (leaves.get(k.id) || 1)) / total; place(k, d + 1, s, s + w); s += w; }
+    };
+    place(root, 0, -Math.PI / 2, (3 * Math.PI) / 2);
+    let minX = 0, maxX = 0, minY = 0, maxY = 0;
+    pos.forEach((p) => { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); });
+    trees.push({ pos, minX: minX - 110, maxX: maxX + 110, minY: minY - 110, maxY: maxY + 110 });
+  }
+  // Ağaçları satırlara diz (çok genişlemesin)
+  let x = 0, y = 0, rowH = 0; const maxRow = 3200;
+  for (const t of trees) {
+    const w = t.maxX - t.minX, h = t.maxY - t.minY;
+    if (x > 0 && x + w > maxRow) { x = 0; y += rowH + 160; rowH = 0; }
+    const ox = x - t.minX, oy = y - t.minY;
+    t.pos.forEach((p, id) => { const c = convs.find((k) => k.id === id)!; const s = bubbleSize(c.title); out[id] = { x: Math.round(ox + p.x - s / 2), y: Math.round(oy + p.y - s / 2) }; });
+    x += w + 160; rowH = Math.max(rowH, h);
+  }
+  return out;
+}
+// Zihin haritası: kardeşleri, birleştirmeleri birbirine yakın olacak şekilde sıralar (kesişen çizgiler azalır)
+export function arrangeMapOrder(convs: Conv[]): Record<string, number> {
+  const par = layoutParents(convs);
+  const kids = new Map<string, Conv[]>();
+  for (const c of convs) { const p = par.get(c.id) || '__root'; if (!kids.has(p)) kids.set(p, []); kids.get(p)!.push(c); }
+  const order: Record<string, number> = {};
+  kids.forEach((list) => {
+    list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const idx = new Map(list.map((c, i) => [c.id, i]));
+    // Bir kardeş, birleştirme bağlantısı olduğu kardeşlerin ortalama sırasına çekilir (birkaç tur)
+    const links = new Map<string, string[]>();
+    for (const c of convs) for (const m of c.mergedFrom || []) { if (!links.has(c.id)) links.set(c.id, []); if (!links.has(m)) links.set(m, []); links.get(c.id)!.push(m); links.get(m)!.push(c.id); }
+    // Kardeş olmayan bağlantılar için: bağlı konuşmanın bu kardeş grubundaki atası
+    const anc = (id: string) => { let cur: string | null | undefined = id; const seen = new Set<string>(); while (cur && !idx.has(cur) && !seen.has(cur)) { seen.add(cur); cur = par.get(cur); } return cur && idx.has(cur) ? cur : null; };
+    let pos = list.map((c, i) => ({ id: c.id, v: i }));
+    for (let round = 0; round < 6; round++) {
+      const cur = new Map(pos.map((p) => [p.id, p.v]));
+      pos = pos.map((p) => {
+        const ns = (links.get(p.id) || []).map(anc).filter((x): x is string => !!x && x !== p.id).map((x) => cur.get(x)!);
+        // Alt dalların bağlantıları da sayılır
+        const sub = convs.filter((k) => anc(k.id) === p.id && k.id !== p.id).flatMap((k) => (links.get(k.id) || []).map(anc)).filter((x): x is string => !!x && x !== p.id).map((x) => cur.get(x)!);
+        const all = [...ns, ...sub];
+        return { id: p.id, v: all.length ? (p.v + all.reduce((s, v) => s + v, 0)) / (all.length + 1) : p.v };
+      }).sort((a, b) => a.v - b.v).map((p, i) => ({ id: p.id, v: i }));
+    }
+    pos.forEach((p) => (order[p.id] = p.v));
+  });
+  return order;
 }

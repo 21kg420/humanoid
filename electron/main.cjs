@@ -203,6 +203,21 @@ ipcMain.handle('voice:transcribe', async (e, samples) => {
     return { error: T('Ses yazıya çevrilemedi: ', 'Couldn’t transcribe the voice message: ') + String((err && err.message) || '').slice(0, 200) };
   }
 });
+// ---------- Kısa ad ve özet ----------
+ipcMain.handle('ai:brief', async (_e, req) => {
+  const s = loadSettings();
+  if (!active(s).usable) return null;
+  const text = String(req.text || '');
+  const sample = text.length > 9000 ? text.slice(0, 6500) + '\n…\n' + text.slice(-2500) : text;
+  try {
+    const out = await askSmall(s, 'You write a short name and a brief summary for a conversation in a thought-tree app. Answer with only JSON, no other text: {"title": a short, specific name of 2 to 4 words in the language of the conversation (no quotes, no trailing period), "summary": 2 or 3 short sentences in the language of the conversation saying what was discussed and what was decided or is still open}.',
+      `Current name: ${req.title}\n\nConversation:\n${sample}`, 400);
+    const m = out.replace(/<think>[\s\S]*?<\/think>/g, '').match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    const j = JSON.parse(m[0]);
+    return { title: typeof j.title === 'string' ? j.title.trim().replace(/^["«“]|["»”.]$/g, '').slice(0, 40) : '', summary: typeof j.summary === 'string' ? j.summary.trim().slice(0, 600) : '' };
+  } catch (err) { console.error('özet başarısız', err && err.message); return null; }
+});
 // ---------- Uzun konuşmayı konulara bölme ----------
 ipcMain.handle('ai:split', async (_e, req) => {
   const s = loadSettings();

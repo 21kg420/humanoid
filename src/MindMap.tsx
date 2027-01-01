@@ -5,7 +5,7 @@ export type Box = { x: number; y: number; w: number; h: number };
 type T = { id: string; title: string; color: string; kids: T[]; root?: boolean; merged?: boolean };
 type Props = { projectName?: string; convs: Conv[]; selectedId: string | null; collapsed: string[];
   onToggle: (id: string) => void; onSetCollapsed: (ids: string[]) => void; onPick: (id: string, additive?: boolean) => void; onHide: () => void; box: Box; onBox: (b: Box) => void; multi: string[];
-  offsets: Record<string, { dx: number; dy: number }>; onMoveNode: (id: string, dx: number, dy: number) => void; onResetLayout: () => void; onReparent: (id: string, newParent: string) => void };
+  offsets: Record<string, { dx: number; dy: number }>; onMoveNode: (id: string, dx: number, dy: number) => void; onResetLayout: () => void; onReparent: (id: string, newParent: string) => void; order?: Record<string, number>; onArrange: () => void; hideMerges?: boolean; onToggleMerges: () => void };
 const ROW = 46, NH = 36, CH = 26, GAP = 22;
 const short = (s: string) => (s.length > 30 ? s.slice(0, 29) + '…' : s);
 let ctx2d: CanvasRenderingContext2D | null = null;
@@ -17,7 +17,7 @@ const tw = (s: string, root: boolean) => {
   return Math.ceil(ctx2d.measureText(short(s)).width) + 32;
 };
 
-export default function MindMap({ convs, selectedId, collapsed, onToggle, onSetCollapsed, onPick, onHide, box, onBox, multi, offsets, onMoveNode, onResetLayout, onReparent }: Props) {
+export default function MindMap({ convs, selectedId, collapsed, onToggle, onSetCollapsed, onPick, onHide, box, onBox, multi, offsets, onMoveNode, onResetLayout, onReparent, order = {}, onArrange, hideMerges, onToggleMerges }: Props) {
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [dragging, setDragging] = useState<{ id: string; dx: number; dy: number } | null>(null);
   const ids = new Set(convs.map((c) => c.id));
@@ -39,10 +39,11 @@ export default function MindMap({ convs, selectedId, collapsed, onToggle, onSetC
   }
   const holder = new Map<string, string>(); // birleşik konuşma -> altına konduğu kaynak
   convs.forEach((c) => { if (!c.parentId || !ids.has(c.parentId)) { const p = primaryOf(c); if (p) holder.set(c.id, p); } });
-  const kidsOf = (id: string) => convs.filter((k) => (k.parentId === id && ids.has(id)) || holder.get(k.id) === id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const ord = (a: Conv, b: Conv) => (order[a.id] ?? 1e9) - (order[b.id] ?? 1e9) || a.createdAt.localeCompare(b.createdAt);
+  const kidsOf = (id: string) => convs.filter((k) => (k.parentId === id && ids.has(id)) || holder.get(k.id) === id).sort(ord);
   const placed = new Set<string>();
   const make = (c: Conv): T => { placed.add(c.id); return { id: c.id, title: c.title, color: c.color, merged: !!c.mergedFrom?.length, kids: kidsOf(c.id).filter((k) => !placed.has(k.id)).map(make) }; };
-  const roots = convs.filter((c) => (!c.parentId || !ids.has(c.parentId)) && !holder.has(c.id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(make);
+  const roots = convs.filter((c) => (!c.parentId || !ids.has(c.parentId)) && !holder.has(c.id)).sort(ord).map(make);
   const body = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const viewRef = useRef(view); viewRef.current = view;
@@ -73,7 +74,7 @@ export default function MindMap({ convs, selectedId, collapsed, onToggle, onSetC
     if (n.open) ((n as any).ks as L[]).forEach((k) => { const sx = n.x + n.w + 8 + CH, mx = (sx + k.x) / 2; edges.push({ d: `M ${sx} ${n.y} C ${mx} ${n.y}, ${mx} ${k.y}, ${k.x} ${k.y}`, c: k.merged ? n.color : k.color, dashed: k.merged }); });
   });
   // Birleşik konuşmaya diğer kaynaklarından gelen kesik çizgiler
-  vis.forEach((m) => {
+  if (!hideMerges) vis.forEach((m) => {
     const c = byId.get(m.id); if (!c?.mergedFrom?.length) return;
     for (const sid of c.mergedFrom) {
       if (sid === holder.get(m.id)) continue;
@@ -186,7 +187,8 @@ export default function MindMap({ convs, selectedId, collapsed, onToggle, onSetC
         <h2>{L('Zihin haritası', 'Mind map')}</h2>
         <button onClick={() => onSetCollapsed([])}>{L('Tümünü aç', 'Expand all')}</button>
         <button onClick={() => onSetCollapsed(all)}>{L('Tümünü kapat', 'Collapse all')}</button>
-        {hasOffsets && <button onClick={onResetLayout} title={L('Elle taşıdığın kutucukları otomatik düzene geri al', 'Put boxes you moved back into the automatic layout')}>{L('Düzeni sıfırla', 'Reset layout')}</button>}
+        <button onClick={() => { onArrange(); setTimeout(() => fit(), 60); }} title={L('Kutucukları düzenle: elle taşınanları yerine koyar, birleştirilen konuşmaları yan yana getirir, çizgi kesişmelerini azaltır', 'Tidy the boxes: puts moved ones back, brings merged conversations next to each other and reduces crossing lines')}>{L('Otomatik düzenle', 'Auto arrange')}</button>
+        <button className={'icon' + (hideMerges ? '' : ' on')} aria-pressed={!hideMerges} onClick={onToggleMerges} title={hideMerges ? L('Birleştirme çizgilerini göster', 'Show merge lines') : L('Birleştirme çizgilerini gizle', 'Hide merge lines')} aria-label={L('Birleştirme çizgileri', 'Merge lines')}>⋈</button>
         <button className="icon" aria-label={L("Haritayı gizle", "Hide map")} title={L("Haritayı gizle", "Hide map")} onClick={onHide}>‹</button>
       </div>
       <div className="mm-body" ref={body} onPointerDown={onPointerDown} onClickCapture={(e) => { if (moved.current) { e.stopPropagation(); e.preventDefault(); } }}

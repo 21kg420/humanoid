@@ -28,6 +28,11 @@ export const FULL_TOUR = STEPS.map((s) => s.id);
 // Sürüm notları: en yenisi en üstte. "show" varsa “Göster” o adımları oynatır.
 export type News = { version: string; items: { title: () => string; body: () => string; show?: string[] }[] };
 export const NEWS: News[] = [
+  { version: '0.14.0', items: [
+    { title: () => L('Otomatik düzenle', 'Auto arrange'), body: () => L('Sağ alttaki “Otomatik düzenle” baloncukları dal yapısına göre yerleştirir (Geri al ile geri dönülür). Zihin haritasındaki “Otomatik düzenle” birleştirilenleri yan yana getirip çizgi kesişmelerini azaltır; ⋈ düğmesi birleştirme çizgilerini gizler.', 'The “Auto arrange” button at the bottom right places the bubbles by their branch structure (Undo takes it back). “Auto arrange” in the mind map brings merged conversations together and reduces crossing lines; the ⋈ button hides merge lines.'), show: ['canvas', 'map'] },
+    { title: () => L('Kısa adlar ve özetler', 'Short names and summaries'), body: () => L('İlk mesajdan gelen uzun adlar ilk cevaptan sonra kısalır ve her konuşmanın başında bir Özet çıkar. Eskiler için proje menüsünde “Uzun adları kısalt ve özet çıkar” var.', 'Long names taken from the first message get shortened after the first reply, and each conversation gets a Summary at the top. For older ones, use “Shorten long names and add summaries” in the project menu.'), show: ['projects'] },
+    { title: () => L('Listeden birleştirme', 'Merging from a list'), body: () => L('⋯ → “Başka konuşmayla birleştir” artık bir liste açıyor; birleşik konuşmalar da seçilebiliyor.', '⋯ → “Merge with another conversation” now opens a list; merged conversations can be picked too.'), show: ['chat'] },
+  ] },
   { version: '0.13.0', items: [
     { title: () => L('Yapay zekâ birleştirip taşıyabiliyor', 'The AI can merge and move'), body: () => L('“Küçük iyileştirmeler diye bir dal aç ve ilgili konuşmaları onunla birleştir” ya da “Hel dalını Büyük özellikler altına taşı” de; birleştirme bağlantıları ve taşımalar kanvasta ve haritada hemen görünür.', 'Say “open a Minor improvements branch and merge the related conversations into it” or “move the Hel branch under Major features”; merge links and moves show up on the canvas and in the map right away.'), show: ['map'] },
   ] },

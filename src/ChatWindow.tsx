@@ -13,11 +13,11 @@ type Props = {
   onRename: (t: string) => void; onColor: (c: string) => void; onDelete: () => void;
   chain: Conv[]; childCount: number; branchFrom: { title: string; text: string } | null;
   onToggleExclude: (id: string) => void; onBranch: (msgId: string | null, text: string) => void; onOpenConv: (id: string) => void;
-  onStartMerge: () => void; onSplit: () => void; mergedFrom: string[];
+  onStartMerge: () => void; onSplit: () => void; onBrief: () => void; mergedFrom: string[];
   pinned: boolean; zoom: number; onTogglePin: () => void; onExport: () => void;
   onAcceptSuggest: (msgId: string, title: string) => void; onDismissSuggest: (msgId: string) => void;
 };
-export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose, onSend, onStop, onRetry, onEdit, onRename, onColor, onDelete, chain, childCount, branchFrom, onToggleExclude, onBranch, onOpenConv, onStartMerge, onSplit, mergedFrom, pinned, zoom, onTogglePin, onExport, onAcceptSuggest, onDismissSuggest }: Props) {
+export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose, onSend, onStop, onRetry, onEdit, onRename, onColor, onDelete, chain, childCount, branchFrom, onToggleExclude, onBranch, onOpenConv, onStartMerge, onSplit, onBrief, mergedFrom, pinned, zoom, onTogglePin, onExport, onAcceptSuggest, onDismissSuggest }: Props) {
   const [ctxOpen, setCtxOpen] = useState(false);
   const excluded = new Set(conv.excluded || []);
   const nIncl = chain.filter((a) => !excluded.has(a.id)).length;
@@ -119,6 +119,7 @@ export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose,
                 <label className="sw sw-custom" title={L('Başka bir renk seç', 'Pick another color')} style={{ background: COLORS.includes(conv.color) ? undefined : conv.color }}><input type="color" aria-label={L('Başka bir renk seç', 'Pick another color')} value={conv.color.length === 7 ? conv.color : '#6A4C93'} onChange={(e) => onColor(e.target.value.toUpperCase())} /></label></div>
               <button className="menuitem" onClick={() => { setMenu(false); onBranch(null, ''); }}>{L('Alt konu aç', 'New subtopic')}</button>
               <button className="menuitem" onClick={() => { setMenu(false); onStartMerge(); }}>{L('Başka konuşmayla birleştir', 'Merge with another conversation')}</button>
+              <button className="menuitem" disabled={!conv.messages.length} onClick={() => { setMenu(false); onBrief(); }}>{L('Kısa ad ve özet oluştur', 'Short name and summary')}</button>
               <button className="menuitem" disabled={conv.messages.length < 4 || busy} onClick={() => { setMenu(false); onSplit(); }}>{L('Konulara göre dallara ayır', 'Split into branches by topic')}</button>
               <button className="menuitem" onClick={() => { setMenu(false); onExport(); }}>{L('Dışa aktar (Markdown)', 'Export (Markdown)')}</button>
               <button className="menuitem danger-text" onClick={() => { setMenu(false); onDelete(); }}>{childCount ? L(`Konuşmayı ve ${childCount} alt dalını sil`, `Delete conversation and its ${childCount} branches`) : L('Konuşmayı sil', 'Delete conversation')}</button>
@@ -149,6 +150,7 @@ export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose,
         </div>
       )}
       <div className="msgs" ref={list} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+        {conv.brief && <details className="brief" open={conv.messages.length >= 6}><summary>{L('Özet', 'Summary')}</summary><div>{conv.brief}</div></details>}
         {mergedFrom.length > 0 && <div className="origin">⋈ {L('Birleştirildi:', 'Merged:')} <b>{mergedFrom.join(' + ')}</b></div>}
         {branchFrom && (
           <div className="origin">↳ {L('', 'Branched from ')}<b>{branchFrom.title}</b>{L(' konuşmasından dallandı', '')}{branchFrom.text && <>: <span className="muted">«{branchFrom.text.replace(/[*#`>_]/g, '').slice(0, 140)}{branchFrom.text.length > 140 ? '…' : ''}»</span></>}</div>

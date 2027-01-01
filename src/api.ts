@@ -13,7 +13,7 @@ export type PickReq = { title: string; query: string; items: { i: number; title:
 type Api = {
   loadData(): Promise<any>; saveData(d: any): Promise<boolean>;
   getSettings(): Promise<Settings>; setSettings(p: SettingsPatch): Promise<Settings>; listModels(): Promise<{ models?: string[]; error?: string }>; transcribe(samples: Float32Array): Promise<{ text?: string; engine?: string; error?: string }>;
-  importOpen(): Promise<{ file?: string; items?: ImportItem[]; error?: string } | null>; importGet(ids: string[]): Promise<ImportConv[]>; split(req: { title: string; items: { i: number; role: string; text: string }[] }): Promise<{ title: string; from: number; to: number }[] | null>;
+  importOpen(): Promise<{ file?: string; items?: ImportItem[]; error?: string } | null>; importGet(ids: string[]): Promise<ImportConv[]>; split(req: { title: string; items: { i: number; role: string; text: string }[] }): Promise<{ title: string; from: number; to: number }[] | null>; brief(req: { title: string; text: string }): Promise<{ title: string; summary: string } | null>;
   chooseFolder(): Promise<Settings>; openFolder(): Promise<string>; makeBackup(): Promise<string | null>;
   send(req: ChatReq): void; stop(id: string): void; pick(req: PickReq): Promise<number[] | null>;
   pickFiles(): Promise<(Att | { error: string })[]>; importPaths(p: string[]): Promise<(Att | { error: string })[]>;
@@ -36,7 +36,7 @@ function browserMock(): Api {
     setSettings: async (p) => { settings = { ...settings, ...(p.provider ? { provider: p.provider } : {}), ...(p.model ? { model: p.model } : {}), ...(p.lang ? { lang: p.lang } : {}), ...(typeof p.apiKey === 'string' ? { hasKey: !!p.apiKey.trim() } : {}) }; return settings; },
     listModels: async () => ({ models: [] }),
     transcribe: async () => ({ error: 'Not available in the browser preview.' }),
-    importOpen: async () => null, importGet: async () => [], split: async () => null,
+    importOpen: async () => null, importGet: async () => [], split: async () => null, brief: async () => null,
     chooseFolder: async () => settings, openFolder: async () => '', makeBackup: async () => 'yedek.json',
     send: (req) => {
       const words = (req.demoText || 'Deneme modu').split(/(?<= )/);

@@ -38,6 +38,7 @@ A ChatGPT or Claude subscription doesn't include API access; API use is billed s
 - Attach PDF, image, Word, PowerPoint, Excel and text files
 - Voice messages: speak and your words are typed into the message box (OpenAI, Gemini or free on-computer Whisper)
 - Export to Markdown, windows pinned to the canvas, semantic zoom, branch suggestions
+- Auto arrange for the canvas and the mind map, and short AI-written names and summaries
 - Light and dark mode, and a "thought pool" background
 
 ## Privacy

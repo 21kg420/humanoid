@@ -6,7 +6,7 @@ import Settings from './Settings';
 import { Ask, Confirm } from './Modal';
 import { ImportConv } from './api';
 import { api, Att, Settings as S } from './api';
-import { Segment, cleanSegments, naiveSegments, Msg, labelFor, treeDistance, toColor, freeSpot, extractBranches, BranchSpec, buildContext, COLORS, paint, exportConversation, exportProject, summaryOf, naiveSuggest, contextChain, Conv, Data, defaultTitle, isDefaultTitle, descendants, freshData, groupRelated, now, relatedCandidates, RelPart, sampleProject, toApiMessages, uid, Win } from './model';
+import { arrangeCanvas, arrangeMapOrder, Segment, cleanSegments, naiveSegments, Msg, labelFor, treeDistance, toColor, freeSpot, extractBranches, BranchSpec, buildContext, COLORS, paint, exportConversation, exportProject, summaryOf, naiveSuggest, contextChain, Conv, Data, defaultTitle, isDefaultTitle, descendants, freshData, groupRelated, now, relatedCandidates, RelPart, sampleProject, toApiMessages, uid, Win } from './model';
 import MergeDialog from './MergeDialog';
 import ThoughtPool, { Warp } from './ThoughtPool';
 import { useUpdates, UpdateBar } from './Update';
@@ -14,6 +14,7 @@ import { L, pct, setLang, getLang } from './i18n';
 import ImportDialog from './ImportDialog';
 import { BellButton, FULL_TOUR, Prep, Tour, WhatsNew, unseen } from './Guide';
 import SplitDialog from './SplitDialog';
+import MergePicker from './MergePicker';
 
 type BubbleData = { title: string; color: string; count: number; open: boolean; sel: boolean; multi: boolean; merged: boolean; summary: string };
 const hid = { opacity: 0, pointerEvents: 'none' as const, left: '50%', top: '50%', width: 1, height: 1, minWidth: 0, minHeight: 0, border: 0 };
@@ -75,7 +76,26 @@ function Workspace() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [multi, setMulti] = useState<string[]>([]);
   const [merging, setMerging] = useState(false);
+  const [pickMerge, setPickMerge] = useState<string | null>(null);
   const [warp, setWarp] = useState<Warp>(null);
+  const [undoArrange, setUndoArrange] = useState<Record<string, { x: number; y: number }> | null>(null);
+  const [arranging, setArranging] = useState(false);
+  // Konumları topluca değiştirir (geçiş animasyonlu)
+  const moveAll = (pos: Record<string, { x: number; y: number }>) => {
+    setArranging(true);
+    update((d) => ({ ...d, convs: d.convs.map((c) => (pos[c.id] ? { ...c, x: pos[c.id].x, y: pos[c.id].y } : c)) }));
+    setTimeout(() => { rf.fitView({ padding: 0.2, maxZoom: 1.1, duration: 400 }); }, 80);
+    setTimeout(() => { rf.fitView({ padding: 0.2, maxZoom: 1.1, duration: 300 }); }, 700);
+    setTimeout(() => setArranging(false), 800);
+  };
+  const arrangeBubbles = () => {
+    const d = dataRef.current; if (!d) return;
+    const list = d.convs.filter((c) => c.projectId === d.activeProjectId); if (!list.length) return;
+    const prev = Object.fromEntries(list.map((c) => [c.id, { x: c.x, y: c.y }]));
+    moveAll(arrangeCanvas(list));
+    setUndoArrange(prev);
+    setTimeout(() => setUndoArrange((u) => (u === prev ? null : u)), 10000);
+  };
   const updates = useUpdates(!!data && data.autoUpdate !== false);
   const [hideUpdate, setHideUpdate] = useState(false);
   const switchProject = (id: string) => {
@@ -121,7 +141,7 @@ function Workspace() {
   useEffect(() => {
     const setMsg = (id: string, fn: (m: any) => any) => update((d) => ({ ...d, convs: d.convs.map((c) => (c.messages.some((m) => m.id === id) ? { ...c, updatedAt: now(), messages: c.messages.map((m) => (m.id === id ? fn(m) : m)) } : c)) }));
     const a = api.on('chat:delta', (p) => setMsg(p.id, (m) => ({ ...m, text: m.text + p.text })));
-    const b = api.on('chat:done', (p) => { setMsg(p.id, (m) => ({ ...m, streaming: false })); if (!p.demo) api.getSettings().then(setSettings); const made = applyBranches(p.id); if (!p.stopped && !made) setTimeout(() => suggestFor(p.id, !!p.demo), 50); });
+    const b = api.on('chat:done', (p) => { setMsg(p.id, (m) => ({ ...m, streaming: false })); if (!p.demo) api.getSettings().then(setSettings); const made = applyBranches(p.id); if (!p.demo && !p.stopped) setTimeout(() => autoBrief(p.id), 300); if (!p.stopped && !made) setTimeout(() => suggestFor(p.id, !!p.demo), 50); });
     const c = api.on('chat:error', (p) => setMsg(p.id, (m) => ({ ...m, streaming: false, error: p.message })));
     return () => { a(); b(); c(); };
   }, [update]);
@@ -239,10 +259,32 @@ function Workspace() {
   const send = (conv: Conv, text: string, atts: Att[] = []) => {
     const msgs = [...conv.messages, { id: uid(), role: 'user' as const, text, at: now(), ...(atts.length ? { attachments: atts } : {}) }];
     if (!text && atts.length && isDefaultTitle(conv.title)) { const t = atts[0].name.slice(0, 40); patchConv(conv.id, (c) => ({ ...c, title: t })); conv = { ...conv, title: t }; }
-    else if (isDefaultTitle(conv.title)) { const t = text.replace(/\s+/g, ' ').slice(0, 40).trim(); patchConv(conv.id, (c) => ({ ...c, title: t.length < text.trim().length ? t + '…' : t })); conv = { ...conv, title: t }; }
+    else if (isDefaultTitle(conv.title)) { const t = text.replace(/\s+/g, ' ').slice(0, 40).trim(); patchConv(conv.id, (c) => ({ ...c, title: t.length < text.trim().length ? t + '…' : t, autoTitle: true })); conv = { ...conv, title: t, autoTitle: true }; }
     ask(conv, msgs);
   };
   const retry = (conv: Conv) => { const msgs = conv.messages.filter((m, i) => !(i === conv.messages.length - 1 && m.role === 'assistant')); ask(conv, msgs); };
+  // ---- Kısa ad ve özet ----
+  const transcript = (c: Conv) => c.messages.filter((m) => !m.streaming && m.text).map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text}`).join('\n\n');
+  const makeBrief = async (convId: string, rename: boolean) => {
+    const c = dataRef.current?.convs.find((k) => k.id === convId); if (!c || !c.messages.length) return;
+    let r = settings?.hasKey ? await api.brief({ title: c.title, text: transcript(c) }) : null;
+    if (!r) { const u = c.messages.find((m) => m.role === 'user'); r = { title: (u?.text || c.title).replace(/[*#`>_\[\]]/g, '').replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' ').replace(/[,.;:!?…]+$/, ''), summary: summaryOf(c) }; }
+    patchConv(convId, (k) => ({ ...k, brief: r!.summary || k.brief, briefAt: k.messages.length, ...(rename && r!.title ? { title: r!.title, autoTitle: false } : {}) }));
+  };
+  // Cevaptan sonra: ad ilk mesajdan geldiyse kısaltılır; uzun konuşmalarda özet ara ara yenilenir
+  const autoBrief = (msgId: string) => {
+    const c = dataRef.current?.convs.find((k) => k.messages.some((m) => m.id === msgId)); if (!c) return;
+    if (c.autoTitle && c.messages.length >= 2) makeBrief(c.id, true);
+    else if (c.messages.length >= 6 && c.messages.length - (c.briefAt || 0) >= 8) makeBrief(c.id, false);
+  };
+  const [briefing, setBriefing] = useState<{ done: number; total: number } | null>(null);
+  const briefAll = async () => {
+    const d = dataRef.current; if (!d) return;
+    const list = d.convs.filter((c) => c.projectId === d.activeProjectId && c.messages.length && (c.title.length > 28 || c.autoTitle || !c.brief));
+    setBriefing({ done: 0, total: list.length });
+    for (let i = 0; i < list.length; i++) { await makeBrief(list[i].id, list[i].title.length > 28 || !!list[i].autoTitle); setBriefing({ done: i + 1, total: list.length }); }
+    setTimeout(() => setBriefing(null), 2500);
+  };
   // ---- Uzun konuşmayı konulara göre dallara ayırma ----
   const planSplit = async (conv: Conv) => {
     const msgs = conv.messages.filter((m) => !m.streaming && (m.text.trim() || m.attachments?.length));
@@ -283,6 +325,8 @@ function Workspace() {
       createdAt: ic.created, updatedAt: ic.updated, messages: ic.messages.map((m) => ({ id: uid(), role: m.role, text: m.text, at: m.at })), parentId: null, branchMsgId: null, excluded: [] }));
     update((x) => ({ ...x, projects: newProject ? [...x.projects, newProject] : x.projects, activeProjectId: projectId, convs: [...x.convs, ...made] }));
     setTimeout(() => rf.fitView({ padding: 0.3, maxZoom: 1.1, duration: 500 }), 120);
+    // İçe aktarılanlara özet; uzun adlar kısaltılır
+    (async () => { await new Promise((r) => setTimeout(r, 200)); for (const c of made) await makeBrief(c.id, c.title.length > 28); })();
     if (!autoSplit) return;
     for (const c of made) {
       if (c.messages.length < 8) continue;
@@ -455,7 +499,7 @@ function Workspace() {
             onRename={(t) => patchConv(c.id, (x) => ({ ...x, title: t }))} onColor={(col) => patchConv(c.id, (x) => ({ ...x, color: col }))}
             onDelete={() => setDialog({ kind: 'deleteConv', id: c.id })}
             chain={contextChain(data.convs, c)} childCount={descendants(data.convs, c.id).length}
-            onStartMerge={() => setMulti([c.id])} onSplit={() => setSplitting(c.id)}
+            onStartMerge={() => setPickMerge(c.id)} onBrief={() => makeBrief(c.id, true)} onSplit={() => setSplitting(c.id)}
             mergedFrom={(c.mergedFrom || []).map((id) => data.convs.find((k) => k.id === id)?.title).filter(Boolean) as string[]}
             branchFrom={(() => { const p = c.parentId && data.convs.find((x) => x.id === c.parentId); if (!p) return null; const m = p.messages.find((x) => x.id === c.branchMsgId); return { title: p.title, text: m?.text || '' }; })()}
             onToggleExclude={(aid) => patchConv(c.id, (x) => { const ex = x.excluded || []; return { ...x, excluded: ex.includes(aid) ? ex.filter((k) => k !== aid) : [...ex, aid] }; })}
@@ -479,10 +523,11 @@ function Workspace() {
       <div className="topbar">
         <div className="brand">Humanoid</div>
         <label className="sr" htmlFor="proj">{L('Proje', 'Project')}</label>
-        <select id="proj" className="proj" value={pid} onChange={(e) => { if (e.target.value === '__new') setDialog({ kind: 'newProject' }); else if (e.target.value === '__import') setImporting(true); else switchProject(e.target.value); }}>
+        <select id="proj" className="proj" value={pid} onChange={(e) => { if (e.target.value === '__new') setDialog({ kind: 'newProject' }); else if (e.target.value === '__import') setImporting(true); else if (e.target.value === '__brief') briefAll(); else switchProject(e.target.value); }}>
           {data.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           <option value="__new">{L('＋ Yeni proje…', '＋ New project…')}</option>
           <option value="__import">{L('⤓ Claude’dan içe aktar…', '⤓ Import from Claude…')}</option>
+          <option value="__brief">{L('✎ Uzun adları kısalt ve özet çıkar', '✎ Shorten long names and add summaries')}</option>
         </select>
         <button onClick={() => setDialog({ kind: 'renameProject' })}>{L('Yeniden adlandır', 'Rename')}</button>
         {data.projects.length > 1 && <button onClick={() => setDialog({ kind: 'deleteProject' })}>{L('Projeyi sil', 'Delete project')}</button>}
@@ -497,7 +542,7 @@ function Workspace() {
       </div>
 
       <div className="body">
-      <div className={'stage' + (warp ? ' warping' : '') + (zoom < 0.55 ? ' z-far' : zoom > 1.35 ? ' z-near' : '')} style={{ ['--iz' as any]: String(Math.min(3, 1 / zoom)) }} ref={stage} onDoubleClick={(e) => { if ((e.target as HTMLElement).classList.contains('react-flow__pane')) newConv(rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })); }}>
+      <div className={'stage' + (arranging ? ' arranging' : '') + (warp ? ' warping' : '') + (zoom < 0.55 ? ' z-far' : zoom > 1.35 ? ' z-near' : '')} style={{ ['--iz' as any]: String(Math.min(3, 1 / zoom)) }} ref={stage} onDoubleClick={(e) => { if ((e.target as HTMLElement).classList.contains('react-flow__pane')) newConv(rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })); }}>
         <ThoughtPool projects={data.projects} convs={data.convs} activeId={pid!} warp={warp} onWarpDone={() => setWarp(null)} />
         <ReactFlow nodes={rfNodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesChange} nodesConnectable={false} elementsSelectable={false} forceColorMode={dark ? 'dark' : 'light'}
           onNodeClick={(e, n) => { if (e.ctrlKey || e.shiftKey || e.metaKey || multi.length) { toggleMulti(n.id); } else openWin(n.id); }}
@@ -533,7 +578,9 @@ function Workspace() {
             offsets={data.mapOffsets?.[pid!] || {}}
             onMoveNode={(id, dx, dy) => update((d) => ({ ...d, mapOffsets: { ...(d.mapOffsets || {}), [pid!]: { ...(d.mapOffsets?.[pid!] || {}), [id]: { dx, dy } } } }))}
             onResetLayout={() => update((d) => ({ ...d, mapOffsets: { ...(d.mapOffsets || {}), [pid!]: {} } }))}
-            onReparent={(id, np) => setDialog({ kind: 'reparent', id, msgId: np })} />
+            onReparent={(id, np) => setDialog({ kind: 'reparent', id, msgId: np })}
+            order={data.mapOrder?.[pid!]} onArrange={() => update((d) => ({ ...d, mapOffsets: { ...(d.mapOffsets || {}), [pid!]: {} }, mapOrder: { ...(d.mapOrder || {}), [pid!]: arrangeMapOrder(d.convs.filter((c) => c.projectId === pid)) } }))}
+            hideMerges={!!data.mapHideMerges} onToggleMerges={() => update((d) => ({ ...d, mapHideMerges: !d.mapHideMerges }))} />
         ) : (
           <div className="map-open"><button className="rail-btn" aria-label={L("Zihin haritasını aç", "Open mind map")} title={L("Zihin haritasını aç", "Open mind map")} onClick={() => update((d) => ({ ...d, mapOpen: true }))}>
             <svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="2" y="8" width="6" height="6" rx="2" /><rect x="14" y="2" width="6" height="5" rx="2" /><rect x="14" y="15" width="6" height="5" rx="2" /><path d="M8 11 H11 V4.5 H14 M11 11 V17.5 H14" /></svg>
@@ -543,6 +590,12 @@ function Workspace() {
         {minimized.length > 0 && (
           <div className="tray">{minimized.map((w) => { const c = convs.find((x) => x.id === w.convId)!; return <button key={w.convId} onClick={() => openWin(w.convId)}><span className="dot" style={{ background: paint(c.color) }} />{c.title}</button>; })}</div>
         )}
+        {briefing && <div className="undo-bar" role="status" style={{ bottom: 124 }}><span className="spin" aria-hidden="true" /><span>{briefing.done < briefing.total ? L(`Adlar ve özetler hazırlanıyor… ${briefing.done}/${briefing.total}`, `Preparing names and summaries… ${briefing.done}/${briefing.total}`) : L(`${briefing.total} konuşma güncellendi.`, `${briefing.total} conversations updated.`)}</span></div>}
+        {undoArrange && <div className="undo-bar" role="status"><span>{L('Baloncuklar düzenlendi.', 'Bubbles arranged.')}</span><button className="link" onClick={() => { const prev = undoArrange; setUndoArrange(null); moveAll(prev); }}>{L('Geri al', 'Undo')}</button></div>}
+        <button className="arrange-btn" onClick={arrangeBubbles} title={L('Baloncukları dal yapısına göre otomatik yerleştir', 'Place the bubbles automatically by their branch structure')}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="3" /><circle cx="4.5" cy="5" r="2" /><circle cx="19.5" cy="5" r="2" /><circle cx="4.5" cy="19" r="2" /><circle cx="19.5" cy="19" r="2" /><path d="M9.8 10 6 6.4M14.2 10 18 6.4M9.8 14 6 17.6M14.2 14 18 17.6" /></svg>
+          {L('Otomatik düzenle', 'Auto arrange')}
+        </button>
         <div className="zoom">
           <button aria-label={L("Uzaklaş", "Zoom out")} onClick={() => rf.zoomOut()}>−</button>
           <button className="pct" aria-label={L("Hepsini göster", "Show all")} title={L("Hepsini göster", "Show all")} onClick={() => rf.fitView({ padding: 0.3, maxZoom: 1.2 })}>{pct(Math.round(zoom * 100))}</button>
@@ -560,7 +613,8 @@ function Workspace() {
         suggestions={data.suggestions !== false} onSuggestions={(v) => update((d) => ({ ...d, suggestions: v }))}
         onExportProject={() => api.exportSave(project.name, exportProject(project.name, convs))} projectName={project.name}
         updates={updates} autoUpdate={data.autoUpdate !== false} onAutoUpdate={(v) => update((d) => ({ ...d, autoUpdate: v }))} />}
-      {merging && <MergeDialog titles={multi.map((id) => data.convs.find((c) => c.id === id)?.title || '')} onClose={() => setMerging(false)} onOk={merge} />}
+      {pickMerge && (() => { const b = data.convs.find((k) => k.id === pickMerge); return b ? <MergePicker base={b} convs={convs} onClose={() => setPickMerge(null)} onPick={(ids) => { setPickMerge(null); setMulti([b.id, ...ids]); setMerging(true); }} /> : null; })()}
+      {merging && <MergeDialog titles={multi.map((id) => data.convs.find((c) => c.id === id)?.title || '')} onClose={() => { setMerging(false); setMulti([]); }} onOk={(n, f) => { merge(n, f); setMerging(false); }} />}
       {dialog?.kind === 'newProject' && <Ask title={L('Yeni proje', 'New project')} label={L('Projenin adı', 'Project name')} initial="" okText={L('Oluştur', 'Create')} onClose={() => setDialog(null)}
         onOk={(name) => { const p = { id: uid(), name }; const from = data.activeProjectId; update((d) => ({ ...d, projects: [...d.projects, p], activeProjectId: p.id })); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setWarp({ from, to: p.id, t0: performance.now() }); }} />}
       {dialog?.kind === 'renameProject' && <Ask title={L('Projeyi yeniden adlandır', 'Rename project')} label={L('Yeni ad', 'New name')} initial={project.name} okText={L('Kaydet', 'Save')} onClose={() => setDialog(null)}
