@@ -21,29 +21,15 @@ export default function MindMap({ convs, selectedId, collapsed, onToggle, onSetC
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [dragging, setDragging] = useState<{ id: string; dx: number; dy: number } | null>(null);
   const ids = new Set(convs.map((c) => c.id));
-  // Birleşik konuşma, kaynaklarından en derindekinin altına yerleşir; diğer kaynaklardan kesik çizgi gelir.
+  // Birleşik konuşmalar ağacın içine değil, kaynaklarının ÖNÜNE (sağına) yerleşir: kaynaklarının ortasında,
+  // onlardan bir sütun ileride. Böylece birleştirme çizgileri kısa kalır ve birbirinin üstünden geçmez.
   const byId = new Map(convs.map((c) => [c.id, c]));
-  const depthMemo = new Map<string, number>();
-  const depth = (c: Conv, guard = 0): number => {
-    if (depthMemo.has(c.id)) return depthMemo.get(c.id)!;
-    if (guard > 60) return 0;
-    const p = c.parentId && byId.get(c.parentId);
-    const pr = !p && primaryOf(c, guard);
-    const d = p ? depth(p, guard + 1) + 1 : pr ? depth(byId.get(pr)!, guard + 1) + 1 : 0;
-    depthMemo.set(c.id, d); return d;
-  };
-  function primaryOf(c: Conv, guard = 0): string | null {
-    const srcs = (c.mergedFrom || []).filter((id) => byId.has(id) && id !== c.id);
-    if (!srcs.length) return null;
-    return srcs.reduce((best, id) => (depth(byId.get(id)!, guard + 1) > depth(byId.get(best)!, guard + 1) ? id : best), srcs[0]);
-  }
-  const holder = new Map<string, string>(); // birleşik konuşma -> altına konduğu kaynak
-  convs.forEach((c) => { if (!c.parentId || !ids.has(c.parentId)) { const p = primaryOf(c); if (p) holder.set(c.id, p); } });
+  const srcOf = (c: Conv) => (c.mergedFrom || []).filter((id) => byId.has(id) && id !== c.id);
+  const floating = new Set(convs.filter((c) => srcOf(c).length).map((c) => c.id));
   const ord = (a: Conv, b: Conv) => (order[a.id] ?? 1e9) - (order[b.id] ?? 1e9) || a.createdAt.localeCompare(b.createdAt);
-  const kidsOf = (id: string) => convs.filter((k) => (k.parentId === id && ids.has(id)) || holder.get(k.id) === id).sort(ord);
-  const placed = new Set<string>();
-  const make = (c: Conv): T => { placed.add(c.id); return { id: c.id, title: c.title, color: c.color, merged: !!c.mergedFrom?.length, kids: kidsOf(c.id).filter((k) => !placed.has(k.id)).map(make) }; };
-  const roots = convs.filter((c) => (!c.parentId || !ids.has(c.parentId)) && !holder.has(c.id)).sort(ord).map(make);
+  const kidsOf = (id: string) => convs.filter((k) => k.parentId === id && !floating.has(k.id)).sort(ord);
+  const make = (c: Conv, seen = new Set<string>()): T => { seen.add(c.id); return { id: c.id, title: c.title, color: c.color, merged: floating.has(c.id), kids: kidsOf(c.id).filter((k) => !seen.has(k.id)).map((k) => make(k, seen)) }; };
+  const roots = convs.filter((c) => (!c.parentId || !ids.has(c.parentId)) && !floating.has(c.id)).sort(ord).map((c) => make(c));
   const body = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const viewRef = useRef(view); viewRef.current = view;
@@ -51,12 +37,12 @@ export default function MindMap({ convs, selectedId, collapsed, onToggle, onSetC
   const [anim, setAnim] = useState(false);
   const fitted = useRef(false);
   const col = new Set(collapsed);
-  type L = T & { d: number; x: number; y: number; w: number; open: boolean };
+  type L = T & { d: number; x: number; y: number; w: number; open: boolean; ks?: L[] };
   const vis: L[] = []; const maxw: number[] = []; let leaf = 0;
   const lay = (n: T, d: number): L => {
     const l: L = { ...n, d, x: 0, y: 0, w: tw(n.title, d === 0), open: n.kids.length > 0 && !col.has(n.id) };
     maxw[d] = Math.max(maxw[d] || 0, l.w); vis.push(l);
-    if (l.open) { const ks = n.kids.map((k) => lay(k, d + 1)); l.y = (ks[0].y + ks[ks.length - 1].y) / 2; (l as any).ks = ks; }
+    if (l.open) { const ks = n.kids.map((k) => lay(k, d + 1)); l.y = (ks[0].y + ks[ks.length - 1].y) / 2; l.ks = ks; }
     else { l.y = 30 + leaf * ROW; leaf++; }
     return l;
   };
@@ -65,25 +51,60 @@ export default function MindMap({ convs, selectedId, collapsed, onToggle, onSetC
   vis.forEach((n) => (n.x = cx[n.d]));
   // Elle taşınan kutucuklar: kendi kayması + üstlerinin kayması (alt dallar birlikte gelir)
   const offOf = (id: string) => { const o = offsets[id] || { dx: 0, dy: 0 }; return dragging && dragging.id === id ? { dx: o.dx + dragging.dx, dy: o.dy + dragging.dy } : o; };
-  const shift = (n: L, ox: number, oy: number) => { const o = offOf(n.id); const tx = ox + o.dx, ty = oy + o.dy; n.x += tx; n.y += ty; ((n as any).ks as L[] | undefined)?.forEach((k) => shift(k, tx, ty)); };
+  const shift = (n: L, ox: number, oy: number) => { const o = offOf(n.id); const tx = ox + o.dx, ty = oy + o.dy; n.x += tx; n.y += ty; n.ks?.forEach((k) => shift(k, tx, ty)); };
   rootLs.forEach((n) => shift(n, 0, 0));
+  const right = (n: L) => n.x + n.w + (n.kids.length ? 8 + CH : 0);
+  // Birleşik konuşmaları sırayla yerleştir (önce kaynakları yerleşmiş olanlar)
+  const visMap = new Map(vis.map((v) => [v.id, v]));
+  const fl: L[] = [];
+  const predsOf = (c: Conv) => [...srcOf(c), ...(c.parentId && byId.has(c.parentId) ? [c.parentId] : [])];
+  let pending = convs.filter((c) => floating.has(c.id)).sort(ord);
+  for (let round = 0; round < 12 && pending.length; round++) {
+    const next: Conv[] = [];
+    for (const c of pending) {
+      const preds = predsOf(c);
+      if (preds.some((p) => floating.has(p) && !visMap.has(p) && pending.includes(byId.get(p)!) && round < 11)) { next.push(c); continue; }
+      const P = preds.map((p) => visMap.get(p)).filter((x): x is L => !!x);
+      if (!P.length) continue; // kaynakların hepsi kapalı dalların içinde: gizli kalır
+      // Alt ağacı kendi içinde yerleştir
+      const sub: L[] = []; const sw: number[] = []; let sl = 0;
+      const lay2 = (n: T, d: number): L => {
+        const l: L = { ...n, d: 1, x: 0, y: 0, w: tw(n.title, false), open: n.kids.length > 0 && !col.has(n.id) };
+        (l as any).sd = d; sw[d] = Math.max(sw[d] || 0, l.w); sub.push(l);
+        if (l.open) { const ks = n.kids.map((k) => lay2(k, d + 1)); l.y = (ks[0].y + ks[ks.length - 1].y) / 2; l.ks = ks; } else { l.y = sl * ROW; sl++; }
+        return l;
+      };
+      const head = lay2(make(c), 0);
+      const x0 = Math.max(...P.map(right)) + GAP + 40;
+      const sx = [x0]; for (let d = 0; d < sw.length; d++) sx[d + 1] = sx[d] + sw[d] + 8 + CH + GAP;
+      sub.forEach((n) => (n.x = sx[(n as any).sd]));
+      const want = P.reduce((t, p) => t + p.y, 0) / P.length;
+      let dy = want - head.y;
+      // Diğer kutucuklarla çakışıyorsa aşağı/yukarı kaydır
+      const top0 = Math.min(...sub.map((n) => n.y)) - NH / 2 - 6, bot0 = Math.max(...sub.map((n) => n.y)) + NH / 2 + 6;
+      const left0 = Math.min(...sub.map((n) => n.x)), right0 = Math.max(...sub.map((n) => n.x + n.w + 40));
+      const hits = (off: number) => vis.some((v) => v.x < right0 && v.x + v.w + 40 > left0 && v.y + NH / 2 > top0 + off && v.y - NH / 2 < bot0 + off);
+      if (hits(dy)) { for (let k = 1; k < 80; k++) { if (!hits(dy + k * ROW / 2)) { dy += k * ROW / 2; break; } if (!hits(dy - k * ROW / 2)) { dy -= k * ROW / 2; break; } } }
+      sub.forEach((n) => (n.y += dy));
+      shift(head, 0, 0);
+      sub.forEach((n) => { vis.push(n); visMap.set(n.id, n); });
+      (head as any).preds = P.map((p) => ({ p, merge: srcOf(c).includes(p.id) }));
+      fl.push(head);
+    }
+    pending = next;
+  }
   let mw = 0, minX = Infinity, minY = Infinity, maxY = -Infinity; const edges: { d: string; c: string; dashed?: boolean }[] = [];
+  const curve = (sx: number, sy: number, ex: number, ey: number) => { const mx = (sx + ex) / 2; return `M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ey}, ${ex} ${ey}`; };
   vis.forEach((n) => {
     mw = Math.max(mw, n.x + n.w + (n.kids.length ? 8 + CH : 0) + 24);
     minX = Math.min(minX, n.x - 20); minY = Math.min(minY, n.y - NH / 2 - 12); maxY = Math.max(maxY, n.y + NH / 2 + 12);
-    if (n.open) ((n as any).ks as L[]).forEach((k) => { const sx = n.x + n.w + 8 + CH, mx = (sx + k.x) / 2; edges.push({ d: `M ${sx} ${n.y} C ${mx} ${n.y}, ${mx} ${k.y}, ${k.x} ${k.y}`, c: k.merged ? n.color : k.color, dashed: k.merged }); });
+    if (n.open) n.ks!.forEach((k) => edges.push({ d: curve(n.x + n.w + 8 + CH, n.y, k.x, k.y), c: k.color }));
   });
-  // Birleşik konuşmaya diğer kaynaklarından gelen kesik çizgiler
-  if (!hideMerges) vis.forEach((m) => {
-    const c = byId.get(m.id); if (!c?.mergedFrom?.length) return;
-    for (const sid of c.mergedFrom) {
-      if (sid === holder.get(m.id)) continue;
-      const s = vis.find((v) => v.id === sid); if (!s) continue;
-      const sx = s.x + s.w + (s.kids.length ? 8 + CH : 4), ex = m.x, mx = (sx + ex) / 2;
-      edges.push({ d: `M ${sx} ${s.y} C ${mx + 40} ${s.y}, ${mx - 40} ${m.y}, ${ex} ${m.y}`, c: s.color, dashed: true });
-    }
-  });
-  if (!vis.length) { minX = 0; minY = 0; maxY = 0; }
+  // Birleşik konuşmaya kaynaklarından (kesik) ve üst konuşmasından (düz) gelen çizgiler
+  fl.forEach((m) => ((m as any).preds as { p: L; merge: boolean }[]).forEach(({ p, merge }) => {
+    if (merge && hideMerges) return;
+    edges.push({ d: curve(right(p) + (p.kids.length ? 0 : 4), p.y, m.x, m.y), c: p.color, dashed: merge });
+  }));
   const mh = Math.max(30 + leaf * ROW, maxY);
   const bx = Math.min(0, minX), by = Math.min(0, minY), bw = mw - bx, bh = mh - by; // fit için gerçek sınırlar
   const hasOffsets = convs.some((c) => offsets[c.id] && (offsets[c.id].dx || offsets[c.id].dy));

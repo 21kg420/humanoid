@@ -4,6 +4,13 @@ Everything that changed in Humanoid, newest first.
 
 Versions before 0.7.0 were built and tested privately before this repository existed, so only their descriptions are listed here; their installers are not published. The screenshots under each version were taken while that version was being tested. From 0.7.0 on, every version has its own installer on the [Releases](../../releases) page.
 
+## v0.14.1
+
+- **Merged conversations sit in front of their sources.** In the mind map a merged conversation is now placed one column to the right of the conversations it merges, at their middle height, instead of among its siblings; lines to it are short and no longer run through the whole list. Its own branches follow it.
+- **Canvas auto arrange is layered.** A conversation's ring is one further out than everything it comes from (its parent and its merge sources). Sources of the same merge are grouped next to each other on their ring and the merged conversation sits just outside them, between them, so merge lines don't cross the centre or pile on top of each other.
+
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.14.1-canvas.png" alt="Layered canvas arrange" title="Layered canvas arrange" width="420"> <img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.14.1-map.png" alt="Merges in front of their sources in the mind map" title="Merges in front of their sources in the mind map" width="420">
+
 ## v0.14.0
 
 - **Auto arrange the canvas.** The new "Auto arrange" button at the bottom right places every bubble by its branch structure: each tree around its root, sub-branches further out in their parent's direction, merged conversations next to their source. It animates, fits the view, and "Undo" puts everything back.

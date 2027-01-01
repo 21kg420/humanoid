@@ -451,44 +451,87 @@ function layoutParents(convs: Conv[]) {
   for (const c of convs) { const seen = new Set<string>([c.id]); let p = par.get(c.id); while (p) { if (seen.has(p)) { par.set(c.id, null); break; } seen.add(p); p = par.get(p) || null; } }
   return par;
 }
-// Kanvas: her ağaç kendi kökünün çevresinde dairesel; alt dallar üst dalın açı diliminde dışarı doğru. Ağaçlar yan yana.
+// Kanvas düzeni: katmanlı ve dairesel. Bir konuşmanın katmanı = üstlerinin (üst konuşma + birleştirme kaynakları) en büyük katmanı + 1.
+// Böylece birleşik konuşma, kaynaklarının bir halka dışına, onların açılarının ortasına gelir; çizgiler merkezden geçmez.
 export function arrangeCanvas(convs: Conv[]): Record<string, { x: number; y: number }> {
-  const par = layoutParents(convs);
-  const kids = new Map<string, Conv[]>();
-  for (const c of convs) { const p = par.get(c.id); if (p) { if (!kids.has(p)) kids.set(p, []); kids.get(p)!.push(c); } }
-  kids.forEach((l) => l.sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-  const roots = convs.filter((c) => !par.get(c.id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const leaves = new Map<string, number>();
-  const countLeaves = (c: Conv): number => { const k = kids.get(c.id) || []; const n = k.length ? k.reduce((s, x) => s + countLeaves(x), 0) : 1; leaves.set(c.id, n); return n; };
+  const byId = new Map(convs.map((c) => [c.id, c]));
+  const preds = new Map<string, string[]>();
+  for (const c of convs) preds.set(c.id, [...new Set([...(c.parentId && byId.has(c.parentId) ? [c.parentId] : []), ...(c.mergedFrom || []).filter((m) => byId.has(m) && m !== c.id)])]);
+  // Katmanlar (döngü korumalı en uzun yol)
+  const rank = new Map<string, number>(); const onStack = new Set<string>();
+  const rk = (id: string): number => {
+    if (rank.has(id)) return rank.get(id)!;
+    if (onStack.has(id)) return 0;
+    onStack.add(id);
+    const ps = preds.get(id)!.filter((p) => !onStack.has(p));
+    const r = ps.length ? Math.max(...ps.map(rk)) + 1 : 0;
+    onStack.delete(id); rank.set(id, r); return r;
+  };
+  convs.forEach((c) => rk(c.id));
+  const succ = new Map<string, string[]>(convs.map((c) => [c.id, []]));
+  preds.forEach((ps, id) => ps.forEach((p) => { if ((rank.get(p) ?? 0) < (rank.get(id) ?? 0)) succ.get(p)!.push(id); }));
+  // Birbirine bağlı grupları ayrı ayrı yerleştir
+  const comp = new Map<string, number>(); let nc = 0;
+  for (const c of convs) {
+    if (comp.has(c.id)) continue;
+    const st = [c.id]; comp.set(c.id, nc);
+    while (st.length) { const x = st.pop()!; for (const y of [...preds.get(x)!, ...succ.get(x)!]) if (!comp.has(y)) { comp.set(y, nc); st.push(y); } }
+    nc++;
+  }
   const out: Record<string, { x: number; y: number }> = {};
-  const trees: { pos: Map<string, { x: number; y: number }>; minX: number; maxX: number; minY: number; maxY: number }[] = [];
-  for (const root of roots) {
-    countLeaves(root);
-    // Her derinlikte kaç konuşma var: yarıçapı, baloncuklar sığacak kadar büyüt
-    const perDepth: number[] = [];
-    const walk = (c: Conv, d: number) => { perDepth[d] = (perDepth[d] || 0) + 1; (kids.get(c.id) || []).forEach((k) => walk(k, d + 1)); };
-    walk(root, 0);
+  const groups: { pos: Map<string, { x: number; y: number }>; minX: number; maxX: number; minY: number; maxY: number; at: string }[] = [];
+  for (let g = 0; g < nc; g++) {
+    const members = convs.filter((c) => comp.get(c.id) === g);
+    const roots = members.filter((c) => rank.get(c.id) === 0);
+    const shiftR = roots.length > 1 ? 1 : 0; // birden çok kök varsa merkez boş kalır, kökler ilk halkaya
+    const layers: string[][] = [];
+    members.forEach((c) => { const r = rank.get(c.id)! + shiftR; (layers[r] ||= []).push(c.id); });
+    for (let r = 0; r < layers.length; r++) layers[r] ||= [];
+    layers.forEach((l) => l.sort((a, b) => byId.get(a)!.createdAt.localeCompare(byId.get(b)!.createdAt)));
+    // Kesişmeleri azaltmak için sıralama: birkaç tur aşağı ve yukarı ortalama (barycenter)
+    const idx = () => new Map(layers.flatMap((l) => l.map((id, i) => [id, i / Math.max(1, l.length)] as [string, number])));
+    for (let it = 0; it < 8; it++) {
+      const down = it % 2 === 0;
+      const order = down ? layers.map((_, i) => i) : layers.map((_, i) => layers.length - 1 - i);
+      for (const r of order) {
+        const pos = idx();
+        layers[r].sort((a, b) => {
+          const na = (down ? preds.get(a)! : succ.get(a)!).filter((x) => pos.has(x)), nb = (down ? preds.get(b)! : succ.get(b)!).filter((x) => pos.has(x));
+          const va = na.length ? na.reduce((t, x) => t + pos.get(x)!, 0) / na.length : pos.get(a)!, vb = nb.length ? nb.reduce((t, x) => t + pos.get(x)!, 0) / nb.length : pos.get(b)!;
+          return va - vb;
+        });
+      }
+    }
+    // Halkalara yerleştir
     const R: number[] = [0];
-    for (let d = 1; d < perDepth.length; d++) R[d] = Math.max(R[d - 1] + 250, (perDepth[d] * 185) / (2 * Math.PI), d === 1 ? 280 : 0);
-    const pos = new Map<string, { x: number; y: number }>();
-    const place = (c: Conv, d: number, a0: number, a1: number) => {
-      const a = (a0 + a1) / 2;
-      pos.set(c.id, d === 0 ? { x: 0, y: 0 } : { x: Math.cos(a) * R[d], y: Math.sin(a) * R[d] });
-      let s = a0; const total = leaves.get(c.id) || 1;
-      for (const k of kids.get(c.id) || []) { const w = ((a1 - a0) * (leaves.get(k.id) || 1)) / total; place(k, d + 1, s, s + w); s += w; }
-    };
-    place(root, 0, -Math.PI / 2, (3 * Math.PI) / 2);
+    for (let r = 1; r < layers.length; r++) R[r] = Math.max(R[r - 1] + 260, (layers[r].length * 190) / (2 * Math.PI), r === 1 ? 300 : 0);
+    const ang = new Map<string, number>(); const pos = new Map<string, { x: number; y: number }>();
+    layers.forEach((l, r) => {
+      if (r === 0 && !shiftR) { l.forEach((id) => { ang.set(id, 0); pos.set(id, { x: 0, y: 0 }); }); return; }
+      if (r === 0) return;
+      const n = l.length;
+      // İlk halka eşit aralıklı; dış halkalarda her konuşma üstlerinin açılarının ortasına istenir, sonra aralar açılır
+      const wanted = l.map((id, i) => {
+        const ps = preds.get(id)!.filter((p) => ang.has(p) && (rank.get(p)! + shiftR) > 0);
+        if (r === 1 || !ps.length) return { id, a: -Math.PI / 2 + (2 * Math.PI * i) / n };
+        const sx = ps.reduce((t, p) => t + Math.cos(ang.get(p)!), 0), sy = ps.reduce((t, p) => t + Math.sin(ang.get(p)!), 0);
+        return { id, a: Math.atan2(sy, sx) };
+      }).sort((x, y) => x.a - y.a);
+      const minGap = Math.min((2 * Math.PI) / Math.max(1, n), 190 / R[r]);
+      for (let pass = 0; pass < 3; pass++) for (let i = 1; i < wanted.length; i++) if (wanted[i].a - wanted[i - 1].a < minGap) wanted[i].a = wanted[i - 1].a + minGap;
+      wanted.forEach((w) => { ang.set(w.id, w.a); pos.set(w.id, { x: Math.cos(w.a) * R[r], y: Math.sin(w.a) * R[r] }); });
+    });
     let minX = 0, maxX = 0, minY = 0, maxY = 0;
     pos.forEach((p) => { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); });
-    trees.push({ pos, minX: minX - 110, maxX: maxX + 110, minY: minY - 110, maxY: maxY + 110 });
+    groups.push({ pos, minX: minX - 110, maxX: maxX + 110, minY: minY - 110, maxY: maxY + 110, at: members.map((m) => m.createdAt).sort()[0] });
   }
-  // Ağaçları satırlara diz (çok genişlemesin)
-  let x = 0, y = 0, rowH = 0; const maxRow = 3200;
-  for (const t of trees) {
+  groups.sort((a, b) => a.at.localeCompare(b.at));
+  let x = 0, y = 0, rowH = 0; const maxRow = 3600;
+  for (const t of groups) {
     const w = t.maxX - t.minX, h = t.maxY - t.minY;
     if (x > 0 && x + w > maxRow) { x = 0; y += rowH + 160; rowH = 0; }
     const ox = x - t.minX, oy = y - t.minY;
-    t.pos.forEach((p, id) => { const c = convs.find((k) => k.id === id)!; const s = bubbleSize(c.title); out[id] = { x: Math.round(ox + p.x - s / 2), y: Math.round(oy + p.y - s / 2) }; });
+    t.pos.forEach((p, id) => { const s = bubbleSize(byId.get(id)!.title); out[id] = { x: Math.round(ox + p.x - s / 2), y: Math.round(oy + p.y - s / 2) }; });
     x += w + 160; rowH = Math.max(rowH, h);
   }
   return out;
