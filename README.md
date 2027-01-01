@@ -4,6 +4,14 @@ An infinite canvas for AI conversations with Claude, ChatGPT, Gemini, local Olla
 
 The app is available in **English** and **Turkish** (Settings → Appearance → Language).
 
+## Why I built Humanoid
+
+Have you ever felt lost in a long conversation with an AI? I have. One chat starts with a question about vibration theory, drifts into a job application, comes back to the first question, and after an hour I can't find anything in it anymore.
+
+I struggle to follow topics in a single endless scroll, so I built Humanoid: every topic gets its own bubble on a canvas, branches show where a conversation split, and the mind map shows the whole picture at a glance. The AI can see the other branches, so nothing you said is lost.
+
+I think it can help you too, so I made it free and open source. It's built with the help of Claude. If you like it, a star on GitHub helps a lot.
+
 ## Installation (Windows)
 
 1. Download `Humanoid-Setup-x.y.z.exe` from the [Releases](../../releases/latest) page.
