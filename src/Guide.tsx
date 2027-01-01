@@ -28,6 +28,9 @@ export const FULL_TOUR = STEPS.map((s) => s.id);
 // Sürüm notları: en yenisi en üstte. "show" varsa “Göster” o adımları oynatır.
 export type News = { version: string; items: { title: () => string; body: () => string; show?: string[] }[] };
 export const NEWS: News[] = [
+  { version: '0.11.1', items: [
+    { title: () => L('Aynı adlı dallar düzeltildi', 'Same-named branches fixed'), body: () => L('İki dalın adı aynıysa yapay zekâ artık bulunduğun konuşmaya en yakın olana yazıyor. “Yapıldı” satırında hangi dal olduğu da yazıyor.', 'When two branches share a name, the AI now writes into the one closest to the conversation you are in. The “Done” line says which one.') },
+  ] },
   { version: '0.11.0', items: [
     { title: () => L('Başka dallara yazma', 'Writing into other branches'), body: () => L('“Analizi Uyum dalına yaz” ya da “İmgeler dalına şunu sor” de; yapay zekâ o dallara yazar ya da orada cevaplatır.', 'Say “put the analysis in the Rhythm branch” or “ask this in the Imagery branch”; the AI writes there or has it answered there.'), show: ['ai'] },
     { title: () => L('Tanıtım turu ve Yenilikler', 'Tour and What’s new'), body: () => L('İlk açılışta kısa bir tur, her güncellemeden sonra bu kutu. İkisi de geçilebilir.', 'A short tour on first launch, and this box after every update. Both can be skipped.'), show: ['bell'] },

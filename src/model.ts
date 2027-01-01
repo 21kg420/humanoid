@@ -75,6 +75,21 @@ export function toApiMessages(msgs: Msg[]) {
 const done = (m: Msg) => !m.streaming && (!!m.text.trim() || !!m.attachments?.length);
 
 // Tam detay bağlam: dahil edilen her üst konuşmanın bütün mesajları, olduğu gibi.
+// Ağaçta iki konuşma arasındaki uzaklık (ortak üst konuşmaya çıkıp inme adımı). Ayrı ağaçlardaysa büyük bir sayı.
+export function treeDistance(convs: Conv[], a: string, b: string) {
+  const up = (id: string) => { const out: string[] = []; let c = convs.find((k) => k.id === id); const seen = new Set<string>(); while (c && !seen.has(c.id)) { seen.add(c.id); out.push(c.id); c = c.parentId ? convs.find((k) => k.id === c!.parentId) : undefined; } return out; };
+  const A = up(a), B = up(b);
+  for (let i = 0; i < A.length; i++) { const j = B.indexOf(A[i]); if (j >= 0) return i + j; }
+  return 1000 + A.length + B.length;
+}
+// Aynı adlı başka konuşma varsa ayırt etmek için üst konuşmanın adını ekler: "Uyum (Ağaçkakan altında)"
+export function labelFor(convs: Conv[], c: Conv) {
+  const same = convs.filter((k) => k.projectId === c.projectId && k.title.toLocaleLowerCase('tr') === c.title.toLocaleLowerCase('tr'));
+  if (same.length < 2) return c.title;
+  const p = c.parentId ? convs.find((k) => k.id === c.parentId) : undefined;
+  return p ? `${p.title} > ${c.title}` : c.title;
+}
+
 // Yeni dal baloncuğu için boş bir yer bulur: üst baloncuğun çevresinde, diğerlerine çarpmadan
 export function freeSpot(parent: { x: number; y: number }, others: { x: number; y: number }[], start = 0) {
   for (const r of [230, 320, 420, 540]) {
@@ -101,7 +116,7 @@ function branchToolText(children: string[], others: string[] = []) {
 When you write into other branches, keep your reply here short and say where you put things.
 The app hides the block and carries the actions out; each new branch automatically sees this whole conversation, so don't repeat it in notes. Don't act unless the user wants it.` +
     (children.length ? ` Branches that already exist under this conversation: ${children.join(', ')}. Don't create duplicates of these.` : '') +
-    (others.length ? ` Other conversations in this project: ${others.slice(0, 80).join(', ')}.` : '') +
+    (others.length ? ` Other conversations in this project: ${others.slice(0, 80).join(', ')}. When several conversations share a title they are shown as "Parent > Title"; use that exact form as the target. A plain title means the one closest to this conversation, preferring its own branches.` : '') +
     `\nExample:\n\`\`\`${BRANCH_FENCE}\n[{"type": "branch", "title": "Imagery", "note": "Starting map: ..."}, {"type": "branch", "title": "Water images", "parent": "Imagery"}, {"type": "color", "target": "this", "color": "purple"}]\n\`\`\``;
 }
 export type BranchSpec = { type: 'branch' | 'color' | 'rename' | 'note' | 'ask'; text?: string; title?: string; parent?: string; note?: string; color?: string; target?: string; withBranches?: boolean };
@@ -143,7 +158,7 @@ export function buildContext(projectName: string, conv: Conv, convs: Conv[], pen
   const chain = contextChain(convs, conv);
   const excluded = new Set(conv.excluded || []);
   const included = chain.filter((a) => !excluded.has(a.id));
-  let system = `You are the assistant inside a thinking app called Humanoid. The user organizes conversations as bubbles on an infinite canvas and splits ideas into branches. Project name: "${projectName}". This conversation's title: "${conv.title}". Always reply in the language the user writes in.` + branchToolText(convs.filter((k) => k.parentId === conv.id).map((k) => k.title), convs.filter((k) => k.projectId === conv.projectId && k.id !== conv.id).map((k) => k.title));
+  let system = `You are the assistant inside a thinking app called Humanoid. The user organizes conversations as bubbles on an infinite canvas and splits ideas into branches. Project name: "${projectName}". This conversation's title: "${conv.title}". Always reply in the language the user writes in.` + branchToolText(convs.filter((k) => k.parentId === conv.id).map((k) => k.title), convs.filter((k) => k.projectId === conv.projectId && k.id !== conv.id).map((k) => labelFor(convs, k)));
   if (chain.length) {
     system += conv.mergedFrom?.length ? `\n\nThis conversation was started by merging these conversations: ${conv.mergedFrom.map((id) => convs.find((k) => k.id === id)?.title).filter(Boolean).join(' + ')}. Bring together what was built up in all of them.` : '';
     system += `\n\nThis conversation is a branch of a thought tree. Path: ${[...chain.map((a) => a.title), conv.title].join(' → ')}. The full text of the parent conversations is below; the user doesn't need to repeat it. Use this information but stay focused on this branch's own topic.`;

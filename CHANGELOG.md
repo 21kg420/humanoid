@@ -4,6 +4,11 @@ Everything that changed in Humanoid, newest first.
 
 Versions before 0.7.0 were built and tested privately before this repository existed, so only their descriptions are listed here; their installers are not published. The screenshots under each version were taken while that version was being tested. From 0.7.0 on, every version has its own installer on the [Releases](../../releases) page.
 
+## v0.11.1
+
+- Fixed: when two branches have the same name (for example "Uyum ve Lirikalite" under two different poems), the AI wrote into the first one it found. It now picks the one closest to the conversation you are in, preferring that conversation's own branches, and the AI can also name the exact one as "Parent > Branch".
+- The "Done" line now shows which branch was written into, with its parent's name when names repeat.
+
 ## v0.11.0
 
 - **The AI can write into other branches.** Ask for example "put the sound analysis in the Rhythm branch and the image analysis in the Imagery branch": the analyses land in those branches instead of piling up in one reply. Or say "ask this in the Imagery branch and answer there": the message is sent in that branch and answered with that branch's own context.

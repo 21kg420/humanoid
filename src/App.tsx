@@ -6,7 +6,7 @@ import Settings from './Settings';
 import { Ask, Confirm } from './Modal';
 import { ImportConv } from './api';
 import { api, Att, Settings as S } from './api';
-import { toColor, freeSpot, extractBranches, BranchSpec, buildContext, COLORS, paint, exportConversation, exportProject, summaryOf, naiveSuggest, contextChain, Conv, Data, defaultTitle, isDefaultTitle, descendants, freshData, groupRelated, now, relatedCandidates, RelPart, sampleProject, toApiMessages, uid, Win } from './model';
+import { labelFor, treeDistance, toColor, freeSpot, extractBranches, BranchSpec, buildContext, COLORS, paint, exportConversation, exportProject, summaryOf, naiveSuggest, contextChain, Conv, Data, defaultTitle, isDefaultTitle, descendants, freshData, groupRelated, now, relatedCandidates, RelPart, sampleProject, toApiMessages, uid, Win } from './model';
 import MergeDialog from './MergeDialog';
 import ThoughtPool, { Warp } from './ThoughtPool';
 import { useUpdates, UpdateBar } from './Update';
@@ -315,10 +315,21 @@ function Workspace() {
       const newIds = new Set<string>();
       const low = (t: string) => t.toLocaleLowerCase('tr').trim();
       const inProject = () => convsNow.filter((k) => k.projectId === conv.projectId);
+      // Hedef bulma: "Üst > Ad" biçimi desteklenir; aynı adlı birden çok konuşma varsa bu konuşmaya ağaçta en yakın olan seçilir
       const find = (t?: string) => {
         if (!t || ['this', 'current', 'bu', 'bu konuşma'].includes(low(t))) return convsNow.find((k) => k.id === conv.id);
         const ps = inProject();
-        return ps.find((k) => newIds.has(k.id) && low(k.title) === low(t)) || ps.find((k) => low(k.title) === low(t)) || ps.find((k) => low(k.title).includes(low(t)));
+        const closest = (list: Conv[]) => list.sort((a, b) => (newIds.has(b.id) ? 1 : 0) - (newIds.has(a.id) ? 1 : 0) || treeDistance(convsNow, conv.id, a.id) - treeDistance(convsNow, conv.id, b.id))[0];
+        const parts = t.split(/\s*(?:>|\/|›|→)\s*/).filter(Boolean);
+        if (parts.length > 1) {
+          const name = low(parts[parts.length - 1]), parentName = low(parts[parts.length - 2]);
+          const hit = ps.filter((k) => low(k.title) === name && k.parentId && low(ps.find((p) => p.id === k.parentId)?.title || '') === parentName);
+          if (hit.length) return closest(hit);
+        }
+        const exact = ps.filter((k) => low(k.title) === low(t) && k.id !== conv.id);
+        if (exact.length) return closest(exact);
+        const part = ps.filter((k) => low(k.title).includes(low(t)) && k.id !== conv.id);
+        return part.length ? closest(part) : undefined;
       };
       const patch = (id: string, fn: (c: Conv) => Conv) => { convsNow = convsNow.map((k) => (k.id === id ? fn(k) : k)); };
       // 1) Dallar: önce üst dalı hazır olanlar (iç içe için birkaç tur)
@@ -350,14 +361,14 @@ function Workspace() {
         } else if (sp.type === 'note') {
           const t = find(sp.target); if (!t || t.id === conv.id) continue;
           patch(t.id, (k) => ({ ...k, updatedAt: now(), messages: [...k.messages, { id: uid(), role: 'assistant' as const, text: sp.text!.trim(), at: now() }] }));
-          changed.push(L(`“${t.title}” dalına yazıldı`, `written into “${t.title}”`));
+          changed.push(L(`“${labelFor(convsNow, t)}” dalına yazıldı`, `written into “${labelFor(convsNow, t)}”`));
         } else if (sp.type === 'ask') {
           // Başka daldan gelen bir soruya verilen cevap yeni sorular açamaz (dallar arası döngü olmasın)
           const prevUser = [...conv.messages.slice(0, conv.messages.findIndex((x) => x.id === msgId))].reverse().find((x) => x.role === 'user');
           if (prevUser?.viaAsk) continue;
           const t = find(sp.target); if (!t || t.id === conv.id || asks.length >= 4 || t.messages.some((x) => x.streaming)) continue;
           asks.push({ convId: t.id, text: sp.text!.trim() });
-          changed.push(L(`“${t.title}” dalına soruldu`, `asked in “${t.title}”`));
+          changed.push(L(`“${labelFor(convsNow, t)}” dalına soruldu`, `asked in “${labelFor(convsNow, t)}”`));
         } else if (sp.type === 'rename') {
           const t = find(sp.target); if (!t || !sp.title) continue;
           changed.push(L(`“${t.title}” → “${sp.title}”`, `“${t.title}” → “${sp.title}”`));
