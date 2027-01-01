@@ -1,7 +1,7 @@
 ﻿Unicode true
 !include "MUI2.nsh"
 !define APP "Humanoid"
-!define VER "0.12.0"
+!define VER "0.13.0"
 Name "${APP}"
 OutFile "..\release\Humanoid-Setup-${VER}.exe"
 InstallDir "$LOCALAPPDATA\Programs\Humanoid"
@@ -25,10 +25,10 @@ SetCompressor /SOLID lzma
 LangString WelcomeTitle ${LANG_ENGLISH} "Humanoid setup"
 LangString WelcomeText ${LANG_ENGLISH} "Humanoid lets you arrange AI conversations as bubbles on an infinite canvas.$\r$\n$\r$\nIt installs only for your user account; no administrator permission is needed.$\r$\n$\r$\nPress Next to continue."
 LangString RunText ${LANG_ENGLISH} "Open Humanoid now"
-VIProductVersion "0.12.0.0"
+VIProductVersion "0.13.0.0"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductName" "Humanoid"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "FileDescription" "Humanoid setup"
-VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "0.12.0"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "0.13.0"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "Kaan Güryuva"
 
 Section "Install"

@@ -390,6 +390,20 @@ function Workspace() {
           const ids = [t.id, ...(sp.withBranches ? descendants(convsNow, t.id).map((k) => k.id) : [])];
           ids.forEach((id) => patch(id, (k) => ({ ...k, color: col })));
           changed.push(L(`${t.title}: renk değişti`, `${t.title}: color changed`));
+        } else if (sp.type === 'merge') {
+          const t = find(sp.target); if (!t) continue;
+          const srcs = (sp.sources || []).map((x) => find(x)).filter((k): k is Conv => !!k && k.id !== t.id);
+          if (!srcs.length) continue;
+          patch(t.id, (k) => ({ ...k, mergedFrom: [...new Set([...(k.mergedFrom || []), ...srcs.map((x) => x.id)])] }));
+          changed.push(L(`${srcs.map((x) => `“${labelFor(convsNow, x)}”`).join(', ')} → “${labelFor(convsNow, t)}” ile birleştirildi`, `${srcs.map((x) => `“${labelFor(convsNow, x)}”`).join(', ')} merged into “${labelFor(convsNow, t)}”`));
+        } else if (sp.type === 'move') {
+          const t = find(sp.target); if (!t) continue;
+          const toRoot = ['none', 'root', 'yok', 'kök', 'top'].includes(low(sp.parent || ''));
+          const np = toRoot ? null : find(sp.parent);
+          if (!toRoot && (!np || np.id === t.id || descendants(convsNow, t.id).some((k) => k.id === np.id))) continue;
+          if ((np ? np.id : null) === (t.parentId || null)) continue;
+          patch(t.id, (k) => ({ ...k, parentId: np ? np.id : null, branchMsgId: null }));
+          changed.push(np ? L(`“${t.title}” → “${labelFor(convsNow, np)}” altına taşındı`, `“${t.title}” moved under “${labelFor(convsNow, np)}”`) : L(`“${t.title}” ana konuşma yapıldı`, `“${t.title}” is now top-level`));
         } else if (sp.type === 'note') {
           const t = find(sp.target); if (!t || t.id === conv.id) continue;
           patch(t.id, (k) => ({ ...k, updatedAt: now(), messages: [...k.messages, { id: uid(), role: 'assistant' as const, text: sp.text!.trim(), at: now() }] }));

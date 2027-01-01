@@ -4,6 +4,12 @@ Everything that changed in Humanoid, newest first.
 
 Versions before 0.7.0 were built and tested privately before this repository existed, so only their descriptions are listed here; their installers are not published. The screenshots under each version were taken while that version was being tested. From 0.7.0 on, every version has its own installer on the [Releases](../../releases) page.
 
+## v0.13.0
+
+- **The AI can merge conversations.** Ask for example "open a Minor improvements branch and merge the related conversations into it". The target conversation then knows the full text of every source, and dashed merge links appear on the canvas and in the mind map. The sources stay where they are. This works into an existing conversation too.
+- **The AI can move branches.** "Move the Hel branch under Major features" moves it (with its own branches) under the new parent, or "make it top-level" detaches it. Moves that would put a branch under its own sub-branch are skipped.
+- Both show up in the reply's "Done" line.
+
 ## v0.12.0
 
 - **Split into branches by topic.** In a long conversation's ⋯ menu choose "Split into branches by topic". The AI reads the conversation and finds where the topic changes; you see a preview with a name and message range for each part, can rename or untick parts, and confirm. Each part becomes a branch with a copy of its messages. The original conversation stays as it is, and the new branches start with the long original turned off in "What does this conversation know?" so they stay light.

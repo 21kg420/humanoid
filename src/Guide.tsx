@@ -28,6 +28,9 @@ export const FULL_TOUR = STEPS.map((s) => s.id);
 // Sürüm notları: en yenisi en üstte. "show" varsa “Göster” o adımları oynatır.
 export type News = { version: string; items: { title: () => string; body: () => string; show?: string[] }[] };
 export const NEWS: News[] = [
+  { version: '0.13.0', items: [
+    { title: () => L('Yapay zekâ birleştirip taşıyabiliyor', 'The AI can merge and move'), body: () => L('“Küçük iyileştirmeler diye bir dal aç ve ilgili konuşmaları onunla birleştir” ya da “Hel dalını Büyük özellikler altına taşı” de; birleştirme bağlantıları ve taşımalar kanvasta ve haritada hemen görünür.', 'Say “open a Minor improvements branch and merge the related conversations into it” or “move the Hel branch under Major features”; merge links and moves show up on the canvas and in the map right away.'), show: ['map'] },
+  ] },
   { version: '0.12.0', items: [
     { title: () => L('Konulara göre dallara ayırma', 'Split into branches by topic'), body: () => L('Uzun bir konuşmanın ⋯ menüsünden “Konulara göre dallara ayır”: yapay zekâ konuları bulur, önizlemede adları düzeltip onaylarsın.', 'From a long conversation’s ⋯ menu choose “Split into branches by topic”: the AI finds the topics, you fix the names in a preview and confirm.'), show: ['chat'] },
     { title: () => L('İçe aktarırken otomatik ayırma', 'Automatic split on import'), body: () => L('Claude’dan içe aktarırken uzun konuşmalar kendiliğinden dallara ayrılabilir.', 'Long conversations can be split into branches automatically when you import from Claude.'), show: ['projects'] },
