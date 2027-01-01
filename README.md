@@ -31,7 +31,9 @@ A ChatGPT or Claude subscription doesn't include API access; API use is billed s
 - Infinite canvas with draggable conversation bubbles and several chat windows open at once
 - Branch from any message, or ask the AI to create branches for you; a new branch sees every message of its parent conversations
 - Branches notice each other, and conversations can be merged
-- A NotebookLM-style mind map that expands, collapses and can be rearranged by dragging
+- A NotebookLM-style mind map in a floating, resizable box that expands, collapses and can be rearranged by dragging
+- Import your claude.ai conversations as bubbles
+- Edit messages, stop replies, and let the AI create branches, recolor and rename conversations
 - Attach PDF, image, Word, PowerPoint, Excel and text files
 - Voice messages: speak and your words are typed into the message box (OpenAI, Gemini or free on-computer Whisper)
 - Export to Markdown, windows pinned to the canvas, semantic zoom, branch suggestions

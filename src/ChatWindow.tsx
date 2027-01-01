@@ -9,7 +9,7 @@ import { hideBranchBlock } from './model';
 type Props = {
   conv: Conv; win: Win; demo: boolean;
   onPatch: (p: Partial<Win>) => void; onFocus: () => void; onClose: () => void;
-  onSend: (t: string, atts: Att[]) => void; onStop: () => void; onRetry: () => void;
+  onSend: (t: string, atts: Att[]) => void; onStop: () => void; onRetry: () => void; onEdit: (msgId: string, text: string) => void;
   onRename: (t: string) => void; onColor: (c: string) => void; onDelete: () => void;
   chain: Conv[]; childCount: number; branchFrom: { title: string; text: string } | null;
   onToggleExclude: (id: string) => void; onBranch: (msgId: string | null, text: string) => void; onOpenConv: (id: string) => void;
@@ -17,11 +17,12 @@ type Props = {
   pinned: boolean; zoom: number; onTogglePin: () => void; onExport: () => void;
   onAcceptSuggest: (msgId: string, title: string) => void; onDismissSuggest: (msgId: string) => void;
 };
-export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose, onSend, onStop, onRetry, onRename, onColor, onDelete, chain, childCount, branchFrom, onToggleExclude, onBranch, onOpenConv, onStartMerge, mergedFrom, pinned, zoom, onTogglePin, onExport, onAcceptSuggest, onDismissSuggest }: Props) {
+export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose, onSend, onStop, onRetry, onEdit, onRename, onColor, onDelete, chain, childCount, branchFrom, onToggleExclude, onBranch, onOpenConv, onStartMerge, mergedFrom, pinned, zoom, onTogglePin, onExport, onAcceptSuggest, onDismissSuggest }: Props) {
   const [ctxOpen, setCtxOpen] = useState(false);
   const excluded = new Set(conv.excluded || []);
   const nIncl = chain.filter((a) => !excluded.has(a.id)).length;
   const [draft, setDraft] = useState('');
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const voice = useVoice((t) => setDraft((d) => (d.trim() ? d.replace(/\s*$/, ' ') : '') + t));
   const [pending, setPending] = useState<Att[]>([]);
   const [fileErr, setFileErr] = useState('');
@@ -114,7 +115,8 @@ export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose,
           {menu && (
             <div className="menu" onMouseLeave={() => setMenu(false)}>
               <div className="muted small">{L('Renk', 'Color')}</div>
-              <div className="swatches">{COLORS.map((c) => <button key={c} aria-label={L('Renk ', 'Color ') + c} className={'sw' + (c === conv.color ? ' on' : '')} style={{ background: c }} onClick={() => { onColor(c); setMenu(false); }} />)}</div>
+              <div className="swatches">{COLORS.map((c) => <button key={c} aria-label={L('Renk ', 'Color ') + c} className={'sw' + (c === conv.color ? ' on' : '')} style={{ background: c }} onClick={() => { onColor(c); setMenu(false); }} />)}
+                <label className="sw sw-custom" title={L('Başka bir renk seç', 'Pick another color')} style={{ background: COLORS.includes(conv.color) ? undefined : conv.color }}><input type="color" aria-label={L('Başka bir renk seç', 'Pick another color')} value={conv.color.length === 7 ? conv.color : '#6A4C93'} onChange={(e) => onColor(e.target.value.toUpperCase())} /></label></div>
               <button className="menuitem" onClick={() => { setMenu(false); onBranch(null, ''); }}>{L('Alt konu aç', 'New subtopic')}</button>
               <button className="menuitem" onClick={() => { setMenu(false); onStartMerge(); }}>{L('Başka konuşmayla birleştir', 'Merge with another conversation')}</button>
               <button className="menuitem" onClick={() => { setMenu(false); onExport(); }}>{L('Dışa aktar (Markdown)', 'Export (Markdown)')}</button>
@@ -156,11 +158,23 @@ export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose,
             {m.created && m.created.length > 0 && (
               <div className="related created">{L('Dallar açıldı:', 'Branches created:')} {m.created.map((r, i) => <span key={r.convId}>{i > 0 && ', '}<button className="link" onClick={() => onOpenConv(r.convId)}>{r.title}</button></span>)}</div>
             )}
+            {m.changed && m.changed.length > 0 && <div className="related created">{L('Yapıldı:', 'Done:')} {m.changed.join(' · ')}</div>}
             {m.related && m.related.length > 0 && (
               <div className="related">{L('Başka dallardan eklendi:', 'Added from other branches:')} {m.related.map((r, i) => <span key={r.convId}>{i > 0 && ', '}<button className="link" onClick={() => onOpenConv(r.convId)}>{r.title}</button> ({r.n})</span>)}</div>
             )}
             {m.attachments && m.attachments.length > 0 && <AttList atts={m.attachments} />}
-            {m.role === 'user' ? (m.text ? <div className="bubble-text">{m.text}</div> : null) : <Markdown text={(m.streaming ? hideBranchBlock(m.text) : m.text) || (m.streaming ? '…' : '')} />}
+            {editing?.id === m.id ? (
+              <div className="edit-box">
+                <textarea autoFocus value={editing.text} rows={Math.min(14, Math.max(3, editing.text.split('\n').length + 1))} onChange={(e) => setEditing({ id: m.id, text: e.target.value })}
+                  onKeyDown={(e) => { if (e.key === 'Escape') setEditing(null); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && editing.text.trim()) { onEdit(m.id, editing.text.trim()); setEditing(null); } }} />
+                <div className="row">
+                  <button className="primary" disabled={!editing.text.trim() || (m.role === 'user' && busy)} onClick={() => { onEdit(m.id, editing.text.trim()); setEditing(null); }}>{m.role === 'user' ? L('Kaydet ve yeniden gönder', 'Save and resend') : L('Kaydet', 'Save')}</button>
+                  <button onClick={() => setEditing(null)}>{L('Vazgeç', 'Cancel')}</button>
+                  {m.role === 'user' && conv.messages.indexOf(m) < conv.messages.length - 1 && <span className="muted small">{L('Bu mesajdan sonraki mesajlar silinip cevap yeniden yazılır.', 'Messages after this one are removed and the reply is written again.')}</span>}
+                </div>
+              </div>
+            ) : m.role === 'user' ? (m.text ? <div className="bubble-text">{m.text}</div> : null) : <Markdown text={(m.streaming ? hideBranchBlock(m.text) : m.text) || (m.streaming ? '…' : '')} />}
+            {m.streaming && <button className="stop-inline" onClick={onStop}><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" /></svg>{L('Cevabı durdur', 'Stop the reply')}</button>}
             {m.error && <div className="err" role="alert">{m.error} {m === last && <button className="link" onClick={onRetry}>{L('Tekrar dene', 'Retry')}</button>}</div>}
             {m.suggest && !m.suggest.dismissed && !m.streaming && (() => { const u = [...conv.messages.slice(0, conv.messages.indexOf(m))].reverse().find((x) => x.role === 'user'); return (
               <div className="suggest" role="note">
@@ -172,6 +186,7 @@ export default function ChatWindow({ conv, win, demo, onPatch, onFocus, onClose,
               <div className="msg-actions">
                 <button className="copy" onClick={() => onBranch(m.id, m.text)}>{L('Buradan dal aç', 'Branch from here')}</button>
                 <button className="copy" onClick={() => navigator.clipboard.writeText(m.text)}>{L('Kopyala', 'Copy')}</button>
+                {editing?.id !== m.id && <button className="copy" disabled={m.role === 'user' && busy} onClick={() => setEditing({ id: m.id, text: m.text })}>{L('Düzenle', 'Edit')}</button>}
               </div>
             )}
           </div>

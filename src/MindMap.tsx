@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Conv, paint } from './model';
 import { L, pct } from './i18n';
+export type Box = { x: number; y: number; w: number; h: number };
 type T = { id: string; title: string; color: string; kids: T[]; root?: boolean; merged?: boolean };
 type Props = { projectName?: string; convs: Conv[]; selectedId: string | null; collapsed: string[];
-  onToggle: (id: string) => void; onSetCollapsed: (ids: string[]) => void; onPick: (id: string, additive?: boolean) => void; onHide: () => void; width: number; onResize: (w: number) => void; multi: string[];
+  onToggle: (id: string) => void; onSetCollapsed: (ids: string[]) => void; onPick: (id: string, additive?: boolean) => void; onHide: () => void; box: Box; onBox: (b: Box) => void; multi: string[];
   offsets: Record<string, { dx: number; dy: number }>; onMoveNode: (id: string, dx: number, dy: number) => void; onResetLayout: () => void; onReparent: (id: string, newParent: string) => void };
 const ROW = 46, NH = 36, CH = 26, GAP = 22;
 const short = (s: string) => (s.length > 30 ? s.slice(0, 29) + '…' : s);
@@ -16,7 +17,7 @@ const tw = (s: string, root: boolean) => {
   return Math.ceil(ctx2d.measureText(short(s)).width) + 32;
 };
 
-export default function MindMap({ convs, selectedId, collapsed, onToggle, onSetCollapsed, onPick, onHide, width, onResize, multi, offsets, onMoveNode, onResetLayout, onReparent }: Props) {
+export default function MindMap({ convs, selectedId, collapsed, onToggle, onSetCollapsed, onPick, onHide, box, onBox, multi, offsets, onMoveNode, onResetLayout, onReparent }: Props) {
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [dragging, setDragging] = useState<{ id: string; dx: number; dy: number } | null>(null);
   const ids = new Set(convs.map((c) => c.id));
@@ -157,16 +158,31 @@ export default function MindMap({ convs, selectedId, collapsed, onToggle, onSetC
     const up = () => { el.classList.remove('panning'); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); setTimeout(() => (moved.current = false), 0); };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };
+  // Kutuyu başlıktan taşıma ve kenar/köşelerden boyutlandırma
+  const boxDrag = (e: React.PointerEvent, mode: string) => {
+    if (e.button !== 0) return;
+    if (mode === 'move' && (e.target as HTMLElement).closest('button')) return;
+    e.preventDefault(); e.stopPropagation();
+    const sx = e.clientX, sy = e.clientY, st = { ...box };
+    const stage = (e.currentTarget as HTMLElement).closest('.stage')!.getBoundingClientRect();
+    const mv = (ev: PointerEvent) => {
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (mode === 'move') { onBox({ ...st, x: Math.min(Math.max(st.x + dx, -st.w + 120), stage.width - 120), y: Math.min(Math.max(st.y + dy, 0), stage.height - 48) }); return; }
+      let { x, y, w, h } = st;
+      if (mode.includes('e')) w = Math.max(280, st.w + dx);
+      if (mode.includes('s')) h = Math.max(240, st.h + dy);
+      if (mode.includes('w')) { w = Math.max(280, st.w - dx); x = st.x + (st.w - w); }
+      if (mode.includes('n')) { h = Math.max(240, st.h - dy); y = st.y + (st.h - h); if (y < 0) { h += y; y = 0; } }
+      onBox({ x, y, w, h });
+    };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  };
   const all: string[] = []; const walk = (n: T) => { if (n.kids.length) all.push(n.id); n.kids.forEach(walk); }; roots.forEach(walk);
   return (
-    <aside className="mindmap" aria-label={L("Zihin haritası", "Mind map")} style={{ ['--mmw' as any]: width + 'px' }}>
-      <div className="mm-resize" title={L("Genişliği değiştirmek için sürükle", "Drag to change the width")} aria-hidden="true" onPointerDown={(e) => {
-        e.preventDefault(); const sx = e.clientX, sw = width;
-        const mv = (ev: PointerEvent) => onResize(Math.max(260, Math.min(window.innerWidth - 400, sw + ev.clientX - sx)));
-        const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
-        window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
-      }} />
-      <div className="mm-head">
+    <aside className="mindmap floating" aria-label={L("Zihin haritası", "Mind map")} style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
+      {['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map((m) => <div key={m} className={'rz rz-' + m} aria-hidden="true" onPointerDown={(e) => boxDrag(e, m)} />)}
+      <div className="mm-head" onPointerDown={(e) => boxDrag(e, 'move')} title={L('Taşımak için başlıktan sürükle', 'Drag the header to move')}>
         <h2>{L('Zihin haritası', 'Mind map')}</h2>
         <button onClick={() => onSetCollapsed([])}>{L('Tümünü aç', 'Expand all')}</button>
         <button onClick={() => onSetCollapsed(all)}>{L('Tümünü kapat', 'Collapse all')}</button>

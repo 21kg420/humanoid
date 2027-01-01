@@ -5,6 +5,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const voice = require('./voice.cjs');
+const importer = require('./importer.cjs');
 const { PROVIDERS, ids: PROVIDER_IDS, baseOf, toChatMessages, streamChat, complete, listModels } = require('./providers.cjs');
 const fs = require('node:fs');
 
@@ -202,6 +203,20 @@ ipcMain.handle('voice:transcribe', async (e, samples) => {
     return { error: T('Ses yazıya çevrilemedi: ', 'Couldn’t transcribe the voice message: ') + String((err && err.message) || '').slice(0, 200) };
   }
 });
+// ---------- claude.ai'den içe aktarma ----------
+let importCache = null;
+ipcMain.handle('import:open', async () => {
+  const r = await dialog.showOpenDialog(win, { title: T('Claude dışa aktarma dosyasını seç', 'Choose your Claude export file'), properties: ['openFile'],
+    filters: [{ name: T('Claude dışa aktarması', 'Claude export'), extensions: ['zip', 'json'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  try {
+    importCache = await importer.readExport(r.filePaths[0]);
+    return { file: path.basename(r.filePaths[0]), items: importCache.map((c) => ({ id: c.id, title: c.title, updated: c.updated, count: c.messages.length, preview: c.messages[0].text.replace(/\s+/g, ' ').slice(0, 140) })) };
+  } catch (err) {
+    return { error: T('Bu dosya okunamadı. claude.ai’den aldığın .zip dosyasını ya da içindeki conversations.json dosyasını seç.', 'This file couldn’t be read. Choose the .zip you got from claude.ai, or the conversations.json inside it.') };
+  }
+});
+ipcMain.handle('import:get', (_e, ids) => (importCache || []).filter((c) => (ids || []).includes(c.id)));
 // Seçili sağlayıcının modellerini getirir
 ipcMain.handle('models:list', async () => {
   const s = loadSettings(); const a = active(s);

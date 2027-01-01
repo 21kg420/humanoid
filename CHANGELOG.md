@@ -4,6 +4,18 @@ Everything that changed in Humanoid, newest first.
 
 Versions before 0.7.0 were built and tested privately before this repository existed, so only their descriptions are listed here; their installers are not published. The screenshots under each version were taken while that version was being tested. From 0.7.0 on, every version has its own installer on the [Releases](../../releases) page.
 
+## v0.10.0
+
+- **Import from Claude.** Bring your claude.ai conversations into Humanoid: export your data on claude.ai, then choose the file in the project menu → "Import from Claude" (or Settings → Storage). Search, pick the conversations you want, and each one becomes a bubble with all its messages, in this project or a new one.
+- **The AI can change colors and rename.** Ask for example "make this branch and everything under it purple" or "rename Hades to …". A "Done" line in the reply shows what changed.
+- **Pick any color yourself**: the rainbow swatch in a conversation's ⋯ menu opens a full color picker.
+- **Edit messages.** Hover a message and press Edit. Editing your own message removes what came after it and writes the reply again; editing a reply just corrects its text.
+- **Stop a reply** with the new "Stop the reply" button right under the text as it is being written (the Stop button next to the message box still works too).
+- **The mind map is now a floating box** on the canvas: drag it by its header and resize it from any edge or corner. Hide it with ‹ and bring it back with the button at the top left.
+- Bigger corner handles make resizing windows easier.
+
+<img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.10-colors-floating-map.png" alt="AI color change and floating mind map" title="AI color change and floating mind map" width="420"> <img src="https://raw.githubusercontent.com/21kg420/humanoid/main/docs/history/v0.10-import.png" alt="Import from Claude" title="Import from Claude" width="420">
+
 ## v0.9.1
 
 - **The AI can create branches.** Ask it in any conversation, for example "open a branch for this, with two sub-branches", and the bubbles appear on the canvas and in the mind map, each with its starting notes. A "Branches created" line in the reply links to them.

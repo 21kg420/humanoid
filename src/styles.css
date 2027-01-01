@@ -206,10 +206,39 @@ hr { border:0; border-top:1px solid var(--line); margin:4px 0; width:100%; }
 /* Pencereyi kenar ve köşelerden boyutlandırma */
 .chatwin .rz { position:absolute; z-index:3; }
 .chatwin .rz-n, .chatwin .rz-s { left:10px; right:10px; height:7px; cursor:ns-resize; }
-.chatwin .rz-n { top:-3px; } .chatwin .rz-s { bottom:-3px; }
+.chatwin .rz-n { top:0; } .chatwin .rz-s { bottom:0; }
 .chatwin .rz-e, .chatwin .rz-w { top:10px; bottom:10px; width:7px; cursor:ew-resize; }
-.chatwin .rz-e { right:-3px; } .chatwin .rz-w { left:-3px; }
-.chatwin .rz-ne, .chatwin .rz-nw, .chatwin .rz-se, .chatwin .rz-sw { width:14px; height:14px; }
+.chatwin .rz-e { right:0; } .chatwin .rz-w { left:0; }
+.chatwin .rz-ne, .chatwin .rz-nw, .chatwin .rz-se, .chatwin .rz-sw { width:20px; height:20px; }
 .chatwin .rz-ne { top:-4px; right:-4px; cursor:nesw-resize; } .chatwin .rz-sw { bottom:-4px; left:-4px; cursor:nesw-resize; }
 .chatwin .rz-nw { top:-4px; left:-4px; cursor:nwse-resize; } .chatwin .rz-se { bottom:-4px; right:-4px; cursor:nwse-resize; }
 .chatwin .grip { z-index:4; }
+.sw-custom { position:relative; display:inline-block; cursor:pointer; background:conic-gradient(#B3261E,#C26A1B,#80600F,#27705A,#1F7A80,#2B66A3,#6A4C93,#B0457A,#B3261E); }
+.sw-custom input { position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer; padding:0; border:0; min-height:0; }
+.edit-box { display:flex; flex-direction:column; gap:8px; width:100%; }
+.edit-box textarea { width:100%; resize:vertical; }
+.edit-box .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.stop-inline { display:inline-flex; align-items:center; gap:6px; min-height:30px; padding:0 12px; margin-top:6px; font-size:13.5px; border-radius:16px; }
+
+/* Zihin haritası: kanvasın üstünde taşınabilir, boyutlandırılabilir kutu */
+.mindmap.floating { position:absolute; z-index:8; width:auto; border:1px solid var(--line); border-radius:16px; box-shadow:0 8px 28px var(--shadow); overflow:hidden; }
+.mindmap.floating .mm-head { cursor:grab; user-select:none; }
+.mindmap.floating .mm-head:active { cursor:grabbing; }
+.mindmap .rz { position:absolute; z-index:6; }
+.mindmap .rz-n, .mindmap .rz-s { left:12px; right:12px; height:7px; cursor:ns-resize; }
+.mindmap .rz-n { top:0; } .mindmap .rz-s { bottom:0; }
+.mindmap .rz-e, .mindmap .rz-w { top:12px; bottom:12px; width:7px; cursor:ew-resize; }
+.mindmap .rz-e { right:0; } .mindmap .rz-w { left:0; }
+.mindmap .rz-ne, .mindmap .rz-nw, .mindmap .rz-se, .mindmap .rz-sw { width:20px; height:20px; }
+.mindmap .rz-ne { top:0; right:0; cursor:nesw-resize; } .mindmap .rz-sw { bottom:0; left:0; cursor:nesw-resize; }
+.mindmap .rz-nw { top:0; left:0; cursor:nwse-resize; } .mindmap .rz-se { bottom:0; right:0; cursor:nwse-resize; }
+.map-open { position:absolute; left:16px; top:16px; z-index:8; }
+.map-open .rail-btn { background:var(--w); border:1px solid var(--line); border-radius:12px; box-shadow:0 4px 14px var(--shadow); }
+.stage.warping .mindmap, .stage.warping .map-open { opacity:0; pointer-events:none; }
+.import-list { max-height:340px; overflow:auto; border:1px solid var(--line); border-radius:12px; }
+.import-row { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border-bottom:1px solid var(--line); cursor:pointer; }
+.import-row:last-child { border-bottom:0; }
+.import-row.on { background:var(--panel); }
+.import-row input { margin-top:3px; min-height:0; }
+.steps { margin:0; padding-left:22px; display:flex; flex-direction:column; gap:4px; }
+.stop-inline { align-self:flex-start; }

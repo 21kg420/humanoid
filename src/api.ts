@@ -1,4 +1,6 @@
 // Ana süreçle konuşan köprü. Tarayıcıda (geliştirme) açılırsa sahte bir köprü kullanılır.
+export type ImportItem = { id: string; title: string; updated: string; count: number; preview: string };
+export type ImportConv = { id: string; title: string; created: string; updated: string; messages: { role: 'user' | 'assistant'; text: string; at: string }[] };
 export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'ollama' | 'custom';
 export type ProviderConf = { model: string; helperModel: string; baseUrl: string; hasKey: boolean };
 export type Settings = { provider: ProviderId; providerName: string; providers: Record<ProviderId, ProviderConf>; model: string; lang?: 'en' | 'tr'; dataDir: string; hasKey: boolean; monthDollars: number; monthMessages: number; monthTokens: number; voice?: { engine: 'auto' | 'local' | 'openai' | 'gemini'; lang: string; size: 'base' | 'small'; resolved: 'local' | 'openai' | 'gemini' } };
@@ -11,6 +13,7 @@ export type PickReq = { title: string; query: string; items: { i: number; title:
 type Api = {
   loadData(): Promise<any>; saveData(d: any): Promise<boolean>;
   getSettings(): Promise<Settings>; setSettings(p: SettingsPatch): Promise<Settings>; listModels(): Promise<{ models?: string[]; error?: string }>; transcribe(samples: Float32Array): Promise<{ text?: string; engine?: string; error?: string }>;
+  importOpen(): Promise<{ file?: string; items?: ImportItem[]; error?: string } | null>; importGet(ids: string[]): Promise<ImportConv[]>;
   chooseFolder(): Promise<Settings>; openFolder(): Promise<string>; makeBackup(): Promise<string | null>;
   send(req: ChatReq): void; stop(id: string): void; pick(req: PickReq): Promise<number[] | null>;
   pickFiles(): Promise<(Att | { error: string })[]>; importPaths(p: string[]): Promise<(Att | { error: string })[]>;
@@ -33,6 +36,7 @@ function browserMock(): Api {
     setSettings: async (p) => { settings = { ...settings, ...(p.provider ? { provider: p.provider } : {}), ...(p.model ? { model: p.model } : {}), ...(p.lang ? { lang: p.lang } : {}), ...(typeof p.apiKey === 'string' ? { hasKey: !!p.apiKey.trim() } : {}) }; return settings; },
     listModels: async () => ({ models: [] }),
     transcribe: async () => ({ error: 'Not available in the browser preview.' }),
+    importOpen: async () => null, importGet: async () => [],
     chooseFolder: async () => settings, openFolder: async () => '', makeBackup: async () => 'yedek.json',
     send: (req) => {
       const words = (req.demoText || 'Deneme modu').split(/(?<= )/);

@@ -1,6 +1,6 @@
 import type { Att, ApiMsg } from './api';
 import { L, getLang } from './i18n';
-export type Msg = { id: string; role: 'user' | 'assistant'; text: string; at: string; streaming?: boolean; error?: string; related?: { convId: string; title: string; n: number }[]; created?: { convId: string; title: string }[]; attachments?: Att[]; suggest?: { title: string; dismissed?: boolean } };
+export type Msg = { id: string; role: 'user' | 'assistant'; text: string; at: string; streaming?: boolean; error?: string; related?: { convId: string; title: string; n: number }[]; created?: { convId: string; title: string }[]; changed?: string[]; attachments?: Att[]; suggest?: { title: string; dismissed?: boolean } };
 export type Conv = {
   id: string; projectId: string; title: string; color: string; x: number; y: number; createdAt: string; updatedAt: string; messages: Msg[];
   parentId?: string | null;    // hangi konuşmadan dallandı
@@ -14,7 +14,7 @@ export type Project = { id: string; name: string };
 export type Data = {
   version: 1; projects: Project[]; activeProjectId: string; convs: Conv[]; windows: Win[];
   viewports: Record<string, { x: number; y: number; zoom: number }>;
-  mapCollapsed?: Record<string, string[]>; mapOpen?: boolean; mapWidth?: number; awareness?: boolean; suggestions?: boolean; autoUpdate?: boolean; mapOffsets?: Record<string, Record<string, { dx: number; dy: number }>>; theme?: 'light' | 'dark' | 'system'; sampleAdded?: boolean;
+  mapCollapsed?: Record<string, string[]>; mapOpen?: boolean; mapWidth?: number; mapBox?: { x: number; y: number; w: number; h: number }; awareness?: boolean; suggestions?: boolean; autoUpdate?: boolean; mapOffsets?: Record<string, Record<string, { dx: number; dy: number }>>; theme?: 'light' | 'dark' | 'system'; sampleAdded?: boolean;
 };
 
 export const COLORS = ['#2B66A3', '#A94E2A', '#27705A', '#80600F', '#6A4C93', '#17211F'];
@@ -90,24 +90,45 @@ export function freeSpot(parent: { x: number; y: number }, others: { x: number; 
 
 // ---------- Yapay zekânın dal açması ----------
 // Model, cevabının sonuna bu biçimde bir blok yazınca uygulama dalları kendisi oluşturur.
-export const BRANCH_FENCE = 'humanoid-branches';
-function branchToolText(children: string[]) {
-  return `\n\nYou CAN create branches (new conversation bubbles) on the user's canvas. Do it whenever the user asks you to open, create or split into branches or subtopics, or clearly wants that. Never say you can't create branches and never ask the user to create them by hand. To create them, write your normal short reply first, then at the very end add exactly one fenced code block with the language tag ${BRANCH_FENCE} containing a JSON array. Each item: {"title": short branch title (max 5 words), "parent": optional title of another item in the same array to nest under it (omit to place it directly under this conversation), "note": optional Markdown text that becomes the branch's first message from you (starting notes, the plan for that branch, or material the user gave for it)}. The app hides the block and creates the branches; each branch automatically sees this whole conversation, so don't repeat it in notes. Do not create branches unless the user wants them.` +
+export const BRANCH_FENCE = 'humanoid-actions';
+function branchToolText(children: string[], others: string[] = []) {
+  return `\n\nYou CAN act on the user's canvas. You can create branches (new conversation bubbles), change the color of conversations, and rename them. Do it whenever the user asks for it or clearly wants it. Never say you can't do these things and never tell the user to do them by hand. To act, write your normal short reply first, then at the very end add exactly one fenced code block with the language tag ${BRANCH_FENCE} containing a JSON array of actions:
+- Create a branch: {"type": "branch", "title": short title (max 5 words), "parent": optional title of another branch in the same array to nest under it (omit to place it directly under this conversation), "note": optional Markdown text that becomes the branch's first message from you (starting notes, the plan, or material the user gave for it), "color": optional color}
+- Change a color: {"type": "color", "target": "this" for this conversation, or the exact title of another conversation or of a branch in the same array, "color": a color name (blue, red, green, yellow, purple, black, pink, teal, orange, gray) or a hex code like "#7A3FB0"; add "withBranches": true to also recolor everything under it}
+- Rename: {"type": "rename", "target": "this" or a conversation title, "title": new title}
+The app hides the block and carries the actions out; each new branch automatically sees this whole conversation, so don't repeat it in notes. Don't act unless the user wants it.` +
     (children.length ? ` Branches that already exist under this conversation: ${children.join(', ')}. Don't create duplicates of these.` : '') +
-    `\nExample:\n\`\`\`${BRANCH_FENCE}\n[{"title": "Imagery", "note": "Starting map: ..."}, {"title": "Water images", "parent": "Imagery"}]\n\`\`\``;
+    (others.length ? ` Other conversations in this project: ${others.slice(0, 80).join(', ')}.` : '') +
+    `\nExample:\n\`\`\`${BRANCH_FENCE}\n[{"type": "branch", "title": "Imagery", "note": "Starting map: ..."}, {"type": "branch", "title": "Water images", "parent": "Imagery"}, {"type": "color", "target": "this", "color": "purple"}]\n\`\`\``;
 }
-export type BranchSpec = { title: string; parent?: string; note?: string };
-const FENCE_RE = new RegExp('```' + BRANCH_FENCE + '\\s*([\\s\\S]*?)(```|$)');
-// Cevaptaki dal bloğunu ayıklar: { text: blok çıkarılmış cevap, specs }
+export type BranchSpec = { type: 'branch' | 'color' | 'rename'; title?: string; parent?: string; note?: string; color?: string; target?: string; withBranches?: boolean };
+const FENCE_RE = /```(?:humanoid-actions|humanoid-branches)\s*([\s\S]*?)(```|$)/;
+const NAMED: Record<string, string> = {
+  blue: '#2B66A3', mavi: '#2B66A3', red: '#A94E2A', kırmızı: '#B3261E', kirmizi: '#B3261E', orange: '#C26A1B', turuncu: '#C26A1B',
+  green: '#27705A', yeşil: '#27705A', yesil: '#27705A', yellow: '#80600F', gold: '#80600F', sarı: '#80600F', sari: '#80600F',
+  purple: '#6A4C93', mor: '#6A4C93', violet: '#6A4C93', black: '#17211F', siyah: '#17211F', pink: '#B0457A', pembe: '#B0457A',
+  teal: '#1F7A80', turkuaz: '#1F7A80', gray: '#5E6766', grey: '#5E6766', gri: '#5E6766', brown: '#7A5236', kahverengi: '#7A5236', navy: '#24406B', lacivert: '#24406B',
+};
+export function toColor(c?: string): string | null {
+  if (!c) return null;
+  const t = c.trim().toLocaleLowerCase('tr');
+  if (/^#[0-9a-f]{6}$/i.test(t)) return t.toUpperCase();
+  if (/^#[0-9a-f]{3}$/i.test(t)) return ('#' + t.slice(1).split('').map((x) => x + x).join('')).toUpperCase();
+  return NAMED[t] || null;
+}
+// Cevaptaki eylem bloğunu ayıklar: { text: blok çıkarılmış cevap, specs }
 export function extractBranches(text: string): { text: string; specs: BranchSpec[] } {
   const m = text.match(FENCE_RE);
   if (!m) return { text, specs: [] };
   let specs: BranchSpec[] = [];
   try {
     const raw = JSON.parse(m[1].trim());
-    const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.branches) ? raw.branches : [];
-    specs = arr.filter((b: any) => b && typeof b.title === 'string' && b.title.trim()).slice(0, 12)
-      .map((b: any) => ({ title: String(b.title).trim().slice(0, 60), parent: typeof b.parent === 'string' ? b.parent.trim() : undefined, note: typeof b.note === 'string' ? b.note : undefined }));
+    const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.actions) ? raw.actions : Array.isArray(raw?.branches) ? raw.branches : [raw];
+    const str = (v: any) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+    specs = arr.filter((b: any) => b && typeof b === 'object').slice(0, 20).map((b: any) => {
+      const type = b.type === 'color' || b.type === 'rename' ? b.type : 'branch';
+      return { type, title: str(b.title)?.slice(0, 60), parent: str(b.parent), note: typeof b.note === 'string' ? b.note : undefined, color: str(b.color), target: str(b.target), withBranches: !!b.withBranches };
+    }).filter((b: BranchSpec) => (b.type === 'branch' ? !!b.title : b.type === 'rename' ? !!b.title : !!b.color));
   } catch { specs = []; }
   return { text: text.replace(m[0], '').replace(/\s+$/, ''), specs };
 }
@@ -119,7 +140,7 @@ export function buildContext(projectName: string, conv: Conv, convs: Conv[], pen
   const chain = contextChain(convs, conv);
   const excluded = new Set(conv.excluded || []);
   const included = chain.filter((a) => !excluded.has(a.id));
-  let system = `You are the assistant inside a thinking app called Humanoid. The user organizes conversations as bubbles on an infinite canvas and splits ideas into branches. Project name: "${projectName}". This conversation's title: "${conv.title}". Always reply in the language the user writes in.` + branchToolText(convs.filter((k) => k.parentId === conv.id).map((k) => k.title));
+  let system = `You are the assistant inside a thinking app called Humanoid. The user organizes conversations as bubbles on an infinite canvas and splits ideas into branches. Project name: "${projectName}". This conversation's title: "${conv.title}". Always reply in the language the user writes in.` + branchToolText(convs.filter((k) => k.parentId === conv.id).map((k) => k.title), convs.filter((k) => k.projectId === conv.projectId && k.id !== conv.id).map((k) => k.title));
   if (chain.length) {
     system += conv.mergedFrom?.length ? `\n\nThis conversation was started by merging these conversations: ${conv.mergedFrom.map((id) => convs.find((k) => k.id === id)?.title).filter(Boolean).join(' + ')}. Bring together what was built up in all of them.` : '';
     system += `\n\nThis conversation is a branch of a thought tree. Path: ${[...chain.map((a) => a.title), conv.title].join(' → ')}. The full text of the parent conversations is below; the user doesn't need to repeat it. Use this information but stay focused on this branch's own topic.`;

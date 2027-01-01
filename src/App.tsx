@@ -4,12 +4,14 @@ import ChatWindow from './ChatWindow';
 import MindMap from './MindMap';
 import Settings from './Settings';
 import { Ask, Confirm } from './Modal';
+import { ImportConv } from './api';
 import { api, Att, Settings as S } from './api';
-import { freeSpot, extractBranches, BranchSpec, buildContext, COLORS, paint, exportConversation, exportProject, summaryOf, naiveSuggest, contextChain, Conv, Data, defaultTitle, isDefaultTitle, descendants, freshData, groupRelated, now, relatedCandidates, RelPart, sampleProject, toApiMessages, uid, Win } from './model';
+import { toColor, freeSpot, extractBranches, BranchSpec, buildContext, COLORS, paint, exportConversation, exportProject, summaryOf, naiveSuggest, contextChain, Conv, Data, defaultTitle, isDefaultTitle, descendants, freshData, groupRelated, now, relatedCandidates, RelPart, sampleProject, toApiMessages, uid, Win } from './model';
 import MergeDialog from './MergeDialog';
 import ThoughtPool, { Warp } from './ThoughtPool';
 import { useUpdates, UpdateBar } from './Update';
 import { L, pct, setLang, getLang } from './i18n';
+import ImportDialog from './ImportDialog';
 
 type BubbleData = { title: string; color: string; count: number; open: boolean; sel: boolean; multi: boolean; merged: boolean; summary: string };
 const hid = { opacity: 0, pointerEvents: 'none' as const, left: '50%', top: '50%', width: 1, height: 1, minWidth: 0, minHeight: 0, border: 0 };
@@ -44,6 +46,7 @@ function Workspace() {
   const [data, setData] = useState<Data | null>(null);
   const [settings, setSettings] = useState<S | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [dialog, setDialog] = useState<null | { kind: 'newProject' | 'renameProject' | 'deleteProject' | 'deleteConv' | 'branch' | 'reparent'; id?: string; msgId?: string | null; text?: string }>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [multi, setMulti] = useState<string[]>([]);
@@ -215,10 +218,39 @@ function Workspace() {
     ask(conv, msgs);
   };
   const retry = (conv: Conv) => { const msgs = conv.messages.filter((m, i) => !(i === conv.messages.length - 1 && m.role === 'assistant')); ask(conv, msgs); };
+  // claude.ai'den gelen konuşmaları baloncuk olarak ekler
+  const doImport = (list: ImportConv[], toNew: boolean) => {
+    if (!list.length) return;
+    let target = '';
+    update((d) => {
+      let projectId = d.activeProjectId; let projects = d.projects;
+      if (toNew) { const p = { id: uid(), name: L('Claude’dan', 'From Claude') }; projects = [...projects, p]; projectId = p.id; }
+      target = projectId;
+      const existing = d.convs.filter((c) => c.projectId === projectId);
+      const baseY = existing.length ? Math.max(...existing.map((c) => c.y)) + 320 : 120;
+      const baseX = existing.length ? Math.min(...existing.map((c) => c.x)) : 120;
+      const cols = Math.max(1, Math.ceil(Math.sqrt(list.length)));
+      const made: Conv[] = list.map((ic, i) => ({ id: uid(), projectId, title: ic.title.slice(0, 60), color: COLORS[i % COLORS.length], x: baseX + (i % cols) * 260, y: baseY + Math.floor(i / cols) * 260,
+        createdAt: ic.created, updatedAt: ic.updated, messages: ic.messages.map((m) => ({ id: uid(), role: m.role, text: m.text, at: m.at })), parentId: null, branchMsgId: null, excluded: [] }));
+      return { ...d, projects, activeProjectId: projectId, convs: [...d.convs, ...made] };
+    });
+    setTimeout(() => rf.fitView({ padding: 0.3, maxZoom: 1.1, duration: 500 }), 120);
+  };
+  // Mesaj düzenleme: kullanıcı mesajıysa sonrası silinip cevap yeniden istenir; yapay zekâ mesajıysa sadece metin değişir
+  const editMsg = (conv: Conv, msgId: string, text: string) => {
+    const i = conv.messages.findIndex((m) => m.id === msgId); if (i < 0) return;
+    const m = conv.messages[i];
+    if (m.role === 'assistant') { patchConv(conv.id, (c) => ({ ...c, messages: c.messages.map((x) => (x.id === msgId ? { ...x, text } : x)) })); return; }
+    if (conv.messages.some((x) => x.streaming)) return;
+    const removed = new Set(conv.messages.slice(i + 1).map((x) => x.id));
+    // Silinen mesajlardan açılmış dallar düzenlenen mesaja bağlanır
+    update((d) => ({ ...d, convs: d.convs.map((k) => (k.parentId === conv.id && k.branchMsgId && removed.has(k.branchMsgId) ? { ...k, branchMsgId: msgId } : k)) }));
+    ask(conv, [...conv.messages.slice(0, i), { ...m, text, at: now() }]);
+  };
   const stop = (conv: Conv) => {
     const ids = conv.messages.filter((m) => m.streaming).map((m) => m.id);
     ids.forEach((id) => { cancelled.current.add(id); api.stop(id); });
-    patchConv(conv.id, (c) => ({ ...c, messages: c.messages.map((m) => (ids.includes(m.id) && !m.text ? { ...m, streaming: false, error: 'Durduruldu.' } : m)) }));
+    patchConv(conv.id, (c) => ({ ...c, messages: c.messages.map((m) => (ids.includes(m.id) && !m.text ? { ...m, streaming: false, error: L('Durduruldu.', 'Stopped.') } : m)) }));
   };
   const merge = (name: string, firstMsg: string) => {
     if (!data || !pid) return;
@@ -243,10 +275,9 @@ function Workspace() {
     update((d) => ({ ...d, convs: [...d.convs, c], mapCollapsed: { ...(d.mapCollapsed || {}), [pid]: (d.mapCollapsed?.[pid] || []).filter((x) => x !== parentId) } }));
     setTimeout(() => openWin(c.id), 0);
   };
-  // Yapay zekânın cevabındaki dal bloğunu okuyup dalları oluşturur
+  // Yapay zekânın cevabındaki eylem bloğunu okur: dal açma, renk değiştirme, yeniden adlandırma
   const applyBranches = (msgId: string) => {
     let made = false;
-    const opened: string[] = [];
     update((d) => {
       const conv = d.convs.find((c) => c.messages.some((m) => m.id === msgId));
       const msg = conv?.messages.find((m) => m.id === msgId);
@@ -254,36 +285,54 @@ function Workspace() {
       const { text, specs } = extractBranches(msg.text);
       if (text === msg.text) return d;
       const created: { convId: string; title: string }[] = [];
-      const newConvs: Conv[] = [];
-      const byTitle = new Map<string, Conv>();
-      const all = () => [...d.convs, ...newConvs];
-      const place = (parent: Conv, c: Omit<Conv, 'x' | 'y' | 'color'>): Conv => {
-        const sibs = all().filter((k) => k.parentId === parent.id).length;
-        const isRoot = !parent.parentId;
-        const used = all().filter((k) => !k.parentId && k.projectId === parent.projectId).map((k) => k.color);
-        const color = isRoot ? (COLORS.find((x) => !used.includes(x) && x !== parent.color) || COLORS[sibs % COLORS.length]) : parent.color;
-        const spot = freeSpot(parent, all().filter((k) => k.projectId === parent.projectId), sibs);
-        return { ...c, color, ...spot } as Conv;
+      const changed: string[] = [];
+      let convsNow: Conv[] = d.convs.slice();
+      const newIds = new Set<string>();
+      const low = (t: string) => t.toLocaleLowerCase('tr').trim();
+      const inProject = () => convsNow.filter((k) => k.projectId === conv.projectId);
+      const find = (t?: string) => {
+        if (!t || ['this', 'current', 'bu', 'bu konuşma'].includes(low(t))) return convsNow.find((k) => k.id === conv.id);
+        const ps = inProject();
+        return ps.find((k) => newIds.has(k.id) && low(k.title) === low(t)) || ps.find((k) => low(k.title) === low(t)) || ps.find((k) => low(k.title).includes(low(t)));
       };
-      // Önce üst dalı olmayanlar, sonra iç içe olanlar (en fazla birkaç tur)
-      let rest = specs.slice();
+      const patch = (id: string, fn: (c: Conv) => Conv) => { convsNow = convsNow.map((k) => (k.id === id ? fn(k) : k)); };
+      // 1) Dallar: önce üst dalı hazır olanlar (iç içe için birkaç tur)
+      let rest = specs.filter((sp) => sp.type === 'branch');
       for (let round = 0; round < 4 && rest.length; round++) {
         const next: BranchSpec[] = [];
         for (const sp of rest) {
-          const parent = sp.parent && sp.parent.toLocaleLowerCase() !== conv.title.toLocaleLowerCase() ? byTitle.get(sp.parent.toLocaleLowerCase()) : conv;
-          if (!parent) { if (round < 3) { next.push(sp); continue; } }
-          const par = parent || conv;
+          const par = sp.parent && low(sp.parent) !== low(conv.title) ? find(sp.parent) : convsNow.find((k) => k.id === conv.id);
+          if (!par && round < 3) { next.push(sp); continue; }
+          const parent = par || convsNow.find((k) => k.id === conv.id)!;
+          const sibs = convsNow.filter((k) => k.parentId === parent.id).length;
+          const used = inProject().filter((k) => !k.parentId).map((k) => k.color);
+          const color = toColor(sp.color) || (!parent.parentId ? (COLORS.find((x) => !used.includes(x) && x !== parent.color) || COLORS[sibs % COLORS.length]) : parent.color);
+          const spot = freeSpot(parent, inProject(), sibs);
           const noteMsg = sp.note && sp.note.trim() ? [{ id: uid(), role: 'assistant' as const, text: sp.note.trim(), at: now() }] : [];
-          const c = place(par, { id: uid(), projectId: conv.projectId, title: sp.title, createdAt: now(), updatedAt: now(), messages: noteMsg, parentId: par.id, branchMsgId: par.id === conv.id ? msgId : null, excluded: [] });
-          newConvs.push(c); byTitle.set(sp.title.toLocaleLowerCase(), c); created.push({ convId: c.id, title: c.title });
+          const c: Conv = { id: uid(), projectId: conv.projectId, title: sp.title!, color, ...spot, createdAt: now(), updatedAt: now(), messages: noteMsg, parentId: parent.id, branchMsgId: parent.id === conv.id ? msgId : null, excluded: [] };
+          convsNow.push(c); newIds.add(c.id); created.push({ convId: c.id, title: c.title });
         }
         rest = next;
       }
+      // 2) Renk ve ad değişiklikleri
+      for (const sp of specs) {
+        if (sp.type === 'color') {
+          const t = find(sp.target); const col = toColor(sp.color);
+          if (!t || !col) continue;
+          const ids = [t.id, ...(sp.withBranches ? descendants(convsNow, t.id).map((k) => k.id) : [])];
+          ids.forEach((id) => patch(id, (k) => ({ ...k, color: col })));
+          changed.push(L(`${t.title}: renk değişti`, `${t.title}: color changed`));
+        } else if (sp.type === 'rename') {
+          const t = find(sp.target); if (!t || !sp.title) continue;
+          changed.push(L(`“${t.title}” → “${sp.title}”`, `“${t.title}” → “${sp.title}”`));
+          patch(t.id, (k) => ({ ...k, title: sp.title! }));
+        }
+      }
       made = created.length > 0;
-      if (created[0]) opened.push(created[0].convId);
       const pidOf = conv.projectId;
-      return { ...d, convs: [...d.convs.map((c) => (c.id === conv.id ? { ...c, messages: c.messages.map((m) => (m.id === msgId ? { ...m, text: text || m.text, created } : m)) } : c)), ...newConvs],
-        mapCollapsed: { ...(d.mapCollapsed || {}), [pidOf]: (d.mapCollapsed?.[pidOf] || []).filter((x) => x !== conv.id && !newConvs.some((n) => n.id === x)) } };
+      convsNow = convsNow.map((c) => (c.id === conv.id ? { ...c, messages: c.messages.map((m) => (m.id === msgId ? { ...m, text: text || m.text, created, changed } : m)) } : c));
+      return { ...d, convs: convsNow,
+        mapCollapsed: { ...(d.mapCollapsed || {}), [pidOf]: (d.mapCollapsed?.[pidOf] || []).filter((x) => x !== conv.id && !newIds.has(x)) } };
     });
     return made;
   };
@@ -301,7 +350,7 @@ function Workspace() {
     return <ChatWindow key={w.convId} conv={c} win={w} demo={!settings?.hasKey}
 
             onPatch={(p) => patchWin(w.convId, p)} onFocus={() => focusWin(w.convId)} onClose={() => closeWin(w.convId)}
-            onSend={(t, atts) => send(c, t, atts)} onStop={() => stop(c)} onRetry={() => retry(c)}
+            onSend={(t, atts) => send(c, t, atts)} onStop={() => stop(c)} onRetry={() => retry(c)} onEdit={(id, t) => editMsg(c, id, t)}
             onRename={(t) => patchConv(c.id, (x) => ({ ...x, title: t }))} onColor={(col) => patchConv(c.id, (x) => ({ ...x, color: col }))}
             onDelete={() => setDialog({ kind: 'deleteConv', id: c.id })}
             chain={contextChain(data.convs, c)} childCount={descendants(data.convs, c.id).length}
@@ -329,9 +378,10 @@ function Workspace() {
       <div className="topbar">
         <div className="brand">Humanoid</div>
         <label className="sr" htmlFor="proj">{L('Proje', 'Project')}</label>
-        <select id="proj" className="proj" value={pid} onChange={(e) => { if (e.target.value === '__new') setDialog({ kind: 'newProject' }); else switchProject(e.target.value); }}>
+        <select id="proj" className="proj" value={pid} onChange={(e) => { if (e.target.value === '__new') setDialog({ kind: 'newProject' }); else if (e.target.value === '__import') setImporting(true); else switchProject(e.target.value); }}>
           {data.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           <option value="__new">{L('＋ Yeni proje…', '＋ New project…')}</option>
+          <option value="__import">{L('⤓ Claude’dan içe aktar…', '⤓ Import from Claude…')}</option>
         </select>
         <button onClick={() => setDialog({ kind: 'renameProject' })}>{L('Yeniden adlandır', 'Rename')}</button>
         {data.projects.length > 1 && <button onClick={() => setDialog({ kind: 'deleteProject' })}>{L('Projeyi sil', 'Delete project')}</button>}
@@ -345,21 +395,6 @@ function Workspace() {
       </div>
 
       <div className="body">
-      {data.mapOpen ? (
-        <MindMap projectName={project.name} convs={convs} selectedId={selectedId} collapsed={collapsed} multi={multi}
-          onToggle={(id) => update((d) => { const cur = d.mapCollapsed?.[pid!] || []; return { ...d, mapCollapsed: { ...(d.mapCollapsed || {}), [pid!]: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] } }; })}
-          onSetCollapsed={(ids) => update((d) => ({ ...d, mapCollapsed: { ...(d.mapCollapsed || {}), [pid!]: ids } }))}
-          onPick={pickFromMap} onHide={() => update((d) => ({ ...d, mapOpen: false }))}
-          width={data.mapWidth || 520} onResize={(w) => update((d) => ({ ...d, mapWidth: w }))}
-          offsets={data.mapOffsets?.[pid!] || {}}
-          onMoveNode={(id, dx, dy) => update((d) => ({ ...d, mapOffsets: { ...(d.mapOffsets || {}), [pid!]: { ...(d.mapOffsets?.[pid!] || {}), [id]: { dx, dy } } } }))}
-          onResetLayout={() => update((d) => ({ ...d, mapOffsets: { ...(d.mapOffsets || {}), [pid!]: {} } }))}
-          onReparent={(id, np) => setDialog({ kind: 'reparent', id, msgId: np })} />
-      ) : (
-        <div className="rail"><button className="rail-btn" aria-label={L("Zihin haritasını aç", "Open mind map")} title={L("Zihin haritasını aç", "Open mind map")} onClick={() => update((d) => ({ ...d, mapOpen: true }))}>
-          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="2" y="8" width="6" height="6" rx="2" /><rect x="14" y="2" width="6" height="5" rx="2" /><rect x="14" y="15" width="6" height="5" rx="2" /><path d="M8 11 H11 V4.5 H14 M11 11 V17.5 H14" /></svg>
-        </button></div>
-      )}
       <div className={'stage' + (warp ? ' warping' : '') + (zoom < 0.55 ? ' z-far' : zoom > 1.35 ? ' z-near' : '')} style={{ ['--iz' as any]: String(Math.min(3, 1 / zoom)) }} ref={stage} onDoubleClick={(e) => { if ((e.target as HTMLElement).classList.contains('react-flow__pane')) newConv(rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })); }}>
         <ThoughtPool projects={data.projects} convs={data.convs} activeId={pid!} warp={warp} onWarpDone={() => setWarp(null)} />
         <ReactFlow nodes={rfNodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesChange} nodesConnectable={false} elementsSelectable={false} forceColorMode={dark ? 'dark' : 'light'}
@@ -387,6 +422,21 @@ function Workspace() {
         {visibleWins.filter((w) => w.pin !== 'canvas').map((w) => renderWin(w))}
 
 
+      {data.mapOpen ? (
+          <MindMap projectName={project.name} convs={convs} selectedId={selectedId} collapsed={collapsed} multi={multi}
+            onToggle={(id) => update((d) => { const cur = d.mapCollapsed?.[pid!] || []; return { ...d, mapCollapsed: { ...(d.mapCollapsed || {}), [pid!]: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] } }; })}
+            onSetCollapsed={(ids) => update((d) => ({ ...d, mapCollapsed: { ...(d.mapCollapsed || {}), [pid!]: ids } }))}
+            onPick={pickFromMap} onHide={() => update((d) => ({ ...d, mapOpen: false }))}
+            box={data.mapBox || { x: 16, y: 16, w: Math.min(data.mapWidth || 520, 620), h: Math.max(320, (stage.current?.clientHeight || 760) - 110) }} onBox={(b) => update((d) => ({ ...d, mapBox: b }))}
+            offsets={data.mapOffsets?.[pid!] || {}}
+            onMoveNode={(id, dx, dy) => update((d) => ({ ...d, mapOffsets: { ...(d.mapOffsets || {}), [pid!]: { ...(d.mapOffsets?.[pid!] || {}), [id]: { dx, dy } } } }))}
+            onResetLayout={() => update((d) => ({ ...d, mapOffsets: { ...(d.mapOffsets || {}), [pid!]: {} } }))}
+            onReparent={(id, np) => setDialog({ kind: 'reparent', id, msgId: np })} />
+        ) : (
+          <div className="map-open"><button className="rail-btn" aria-label={L("Zihin haritasını aç", "Open mind map")} title={L("Zihin haritasını aç", "Open mind map")} onClick={() => update((d) => ({ ...d, mapOpen: true }))}>
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="2" y="8" width="6" height="6" rx="2" /><rect x="14" y="2" width="6" height="5" rx="2" /><rect x="14" y="15" width="6" height="5" rx="2" /><path d="M8 11 H11 V4.5 H14 M11 11 V17.5 H14" /></svg>
+          </button></div>
+        )}
         <button className="primary fab" onClick={() => newConv()}>{L('Yeni konuşma', 'New conversation')}</button>
         {minimized.length > 0 && (
           <div className="tray">{minimized.map((w) => { const c = convs.find((x) => x.id === w.convId)!; return <button key={w.convId} onClick={() => openWin(w.convId)}><span className="dot" style={{ background: paint(c.color) }} />{c.title}</button>; })}</div>
@@ -399,7 +449,8 @@ function Workspace() {
       </div>
       </div>
 
-      {showSettings && <Settings onClose={() => setShowSettings(false)} onChange={setSettings} awareness={data.awareness !== false} onAwareness={(v) => update((d) => ({ ...d, awareness: v }))}
+      {importing && <ImportDialog projectName={project.name} onClose={() => setImporting(false)} onImport={doImport} />}
+      {showSettings && <Settings onImport={() => { setShowSettings(false); setImporting(true); }} onClose={() => setShowSettings(false)} onChange={setSettings} awareness={data.awareness !== false} onAwareness={(v) => update((d) => ({ ...d, awareness: v }))}
         theme={themePref} onTheme={(t) => update((d) => ({ ...d, theme: t }))}
         suggestions={data.suggestions !== false} onSuggestions={(v) => update((d) => ({ ...d, suggestions: v }))}
         onExportProject={() => api.exportSave(project.name, exportProject(project.name, convs))} projectName={project.name}

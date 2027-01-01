@@ -15,7 +15,7 @@ const PROVIDERS: { id: ProviderId; name: () => string; key: boolean; url: boolea
   { id: 'ollama', name: () => L('Ollama (bilgisayarında, ücretsiz)', 'Ollama (on your computer, free)'), key: false, url: true, keyUrl: 'https://ollama.com/download', placeholder: '', hint: () => L('Ollama’yı kur, bir model indir (örneğin “ollama pull llama3”) ve uygulamayı açık tut. Anahtar gerekmez.', 'Install Ollama, download a model (for example “ollama pull llama3”) and keep the app running. No key needed.') },
   { id: 'custom', name: () => L('Diğer (OpenAI uyumlu)', 'Other (OpenAI-compatible)'), key: true, url: true, keyUrl: '', placeholder: '', hint: () => L('OpenRouter, DeepSeek, Grok, Mistral gibi OpenAI uyumlu her servis. Adres örneği: https://openrouter.ai/api/v1', 'Any OpenAI-compatible service such as OpenRouter, DeepSeek, Grok or Mistral. Address example: https://openrouter.ai/api/v1') },
 ];
-export default function Settings({ onClose, onChange, awareness, onAwareness, theme, onTheme, suggestions, onSuggestions, onExportProject, projectName, updates, autoUpdate, onAutoUpdate }: { onClose: () => void; onChange: (s: S) => void; awareness: boolean; onAwareness: (v: boolean) => void; theme: 'light' | 'dark' | 'system'; onTheme: (t: 'light' | 'dark' | 'system') => void; suggestions: boolean; onSuggestions: (v: boolean) => void; onExportProject: () => void; projectName: string; updates: ReturnType<typeof useUpdates>; autoUpdate: boolean; onAutoUpdate: (v: boolean) => void }) {
+export default function Settings({ onClose, onChange, awareness, onAwareness, theme, onTheme, suggestions, onSuggestions, onExportProject, onImport, projectName, updates, autoUpdate, onAutoUpdate }: { onImport: () => void; onClose: () => void; onChange: (s: S) => void; awareness: boolean; onAwareness: (v: boolean) => void; theme: 'light' | 'dark' | 'system'; onTheme: (t: 'light' | 'dark' | 'system') => void; suggestions: boolean; onSuggestions: (v: boolean) => void; onExportProject: () => void; projectName: string; updates: ReturnType<typeof useUpdates>; autoUpdate: boolean; onAutoUpdate: (v: boolean) => void }) {
   const [s, setS] = useState<S | null>(null);
   const [key, setKey] = useState('');
   const [note, setNote] = useState('');
@@ -128,6 +128,7 @@ export default function Settings({ onClose, onChange, awareness, onAwareness, th
         <div className="row">
           <button onClick={async () => apply(await api.chooseFolder(), L('Klasör güncellendi.', 'Folder updated.'))}>{L('Klasörü değiştir', 'Change folder')}</button>
           <button onClick={() => api.openFolder()}>{L('Klasörü aç', 'Open folder')}</button>
+          <button onClick={onImport}>{L('Claude’dan içe aktar', 'Import from Claude')}</button>
           <button onClick={onExportProject} title={L(`“${projectName}” projesinin bütün konuşmalarını tek bir Markdown dosyasına kaydeder`, `Saves every conversation in “${projectName}” to one Markdown file`)}>{L('Projeyi dışa aktar', 'Export project')}</button>
           <button onClick={async () => { const p = await api.makeBackup(); setNote(p ? L('Yedek alındı: Yedekler klasörüne bakabilirsin.', 'Backup saved in the Yedekler (Backups) folder.') : L('Henüz yedeklenecek bir şey yok.', 'Nothing to back up yet.')); }}>{L('Yedek al', 'Back up')}</button>
         </div>

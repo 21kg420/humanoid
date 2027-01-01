@@ -1,6 +1,6 @@
 {
   "name": "humanoid",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Yapay zekâ sohbetleri için sonsuz kanvas",
   "main": "electron/main.cjs",
   "scripts": {
